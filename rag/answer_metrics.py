@@ -236,7 +236,7 @@ _REPORTING_VERB_RE = re.compile(
     r"\b(?:name|names|mention|mentions|specify|specifies|say|says|state|states|give|gives|"
     r"list|lists|provide|provides|contain|contains|include|includes|identify|identifies|"
     r"indicate|indicates|cover|covers|address|addresses|disclose|discloses|detail|details|"
-    r"describe|describes|"
+    r"describe|describes|discuss|discusses|"
     r"nomment|nomme|mentionnent|mentionne|precisent|precise|donnent|donne|indiquent|indique|"
     r"noemen|noemt|vermelden|vermeldt|geven|geeft|"
     r"nennen|nennt|erwahnen|erwahnt|angeben|gibt|"
@@ -253,6 +253,9 @@ _ATTRIBUTED_CLAIM_RE = re.compile(
     r"mencionan|menciona|indican|indica)\s+(?:only\s+)?(?:that|que|qu|dat|dass)\b"
 )
 _CITATION_RE = re.compile(r"\[S\d+\]")
+# Negations that open a noun phrase ("no laws", "geen wet", "keine Regel"): the
+# clause then has a subject of its own instead of the sources.
+_NEGATIVE_DETERMINERS = frozenset({"no", "geen", "kein", "keine", "keinen", "keinerlei"})
 _NEGATION_RE = re.compile(r"\b(?:not|no|never|cannot|can t|pas|geen|niet|niets|nicht|kein|keine)\b")
 # A refusal followed by a contrast ("I don't know, but the fine is ...") goes on to
 # claim something, so it is not a pure refusal.
@@ -412,15 +415,30 @@ def _sentence_is_refusal(sentence: str) -> bool:
     norm = normalize_text(sentence)
     if _STRONG_REFUSAL_RE.search(norm):
         return True
-    return bool(_WEAK_REFUSAL_RE.search(norm) and _SOURCE_WORD_RE.search(norm))
+    if not _SOURCE_WORD_RE.search(norm):
+        return False
+    # A weak negation inside "the sources mention that ..." belongs to the reported
+    # claim ("providers do not give refunds"), not to the sources: it declines
+    # nothing. A contrast word ends that clause, so in "... describe that X, but
+    # they do not specify Y" the negation is the sources' again. One weak negation
+    # outside a reported claim is enough.
+    return any(not _inside_reported_claim(norm, m.start())
+               for m in _WEAK_REFUSAL_RE.finditer(norm))
+
+
+def _inside_reported_claim(norm: str, pos: int) -> bool:
+    """True if position `pos` sits in a "... mention that X" clause not closed by a contrast word."""
+    claims = list(_ATTRIBUTED_CLAIM_RE.finditer(norm[:pos]))
+    return bool(claims) and not _CONTRAST_RE.search(norm[claims[-1].end():pos])
 
 
 def _continues_declining(tail: str) -> bool:
     """True if the words after a contrast keep declining instead of claiming something.
 
     That is a refusal, a description of what the sources are about, or a negation
-    within its first three words ("... but do not name any model"), and never a
-    sentence with a figure.
+    within its first three words followed by a reporting verb, with the sources as
+    the implied subject ("... but do not name any model", not "... but no laws
+    cover military systems"), and never a sentence with a figure.
     """
     norm = normalize_text(_CITATION_RE.sub(" ", tail))
     if not norm or re.search(r"\d", norm):
@@ -428,9 +446,16 @@ def _continues_declining(tail: str) -> bool:
     if _sentence_is_refusal(norm) or _sentence_only_describes_sources(norm):
         return True
     # The negation must be about what the sources say ("do not name any model"),
-    # not a fact of its own: "but no fine applies" claims something.
-    head = " ".join(norm.split()[:3])
-    return bool(_NEGATION_RE.search(head) and _REPORTING_VERB_RE.search(" ".join(norm.split()[:5])))
+    # not a fact of its own: "but no fine applies" claims something. A leading
+    # "no" (geen, kein) opens a subject of its own ("no laws cover military
+    # systems"), so only a continuation with the sources as implied subject declines.
+    # Spanish "no" also negates a verb ("pero no mencionan ningun modelo"): it opens
+    # a subject only when no reporting verb follows it.
+    words = norm.split()
+    if words[0] in _NEGATIVE_DETERMINERS and not _REPORTING_VERB_RE.fullmatch(" ".join(words[1:2])):
+        return False
+    head = " ".join(words[:3])
+    return bool(_NEGATION_RE.search(head) and _REPORTING_VERB_RE.search(" ".join(words[:5])))
 
 
 # Where one sentence turns into a second statement without a full stop: a
