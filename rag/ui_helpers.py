@@ -78,39 +78,81 @@ PIPELINE_STEPS_FR = [
 # user sees what they can ask. Keyed by the exact English text: a question added
 # to an eval file later simply shows untranslated until a rendering is added here.
 EXAMPLE_TRANSLATIONS_FR = {
+    # ai_act_sections
     "What is the official number of the EU Artificial Intelligence Act?":
         "Quel est le numéro officiel du règlement européen sur l'IA ?",
+    "May an AI system be used to infer the emotions of a person at the workplace or in an "
+    "education institution?":
+        "Peut-on utiliser un système d'IA pour déduire les émotions d'une personne sur son "
+        "lieu de travail ou dans un établissement d'enseignement ?",
+    "What does the AI literacy obligation require of providers and deployers?":
+        "Qu'exige l'obligation de maîtrise de l'IA des fournisseurs et des déployeurs ?",
     "What are the maximum administrative fines for breaching the prohibitions of Article 5?":
         "Quelles sont les amendes administratives maximales en cas de violation des "
         "interdictions de l'article 5 ?",
+    "What support must Member States give to SMEs and start-ups under this Regulation?":
+        "Quel soutien les États membres doivent-ils apporter aux PME et aux start-up au "
+        "titre de ce règlement ?",
     "What amount of training compute presumes that a general-purpose AI model has high "
     "impact capabilities?":
         "Quel volume de calcul d'entraînement fait présumer qu'un modèle d'IA à usage "
         "général a des capacités à fort impact ?",
-    "What support must Member States give to SMEs and start-ups under this Regulation?":
-        "Quel soutien les États membres doivent-ils apporter aux PME et aux start-up au "
-        "titre de ce règlement ?",
+    "Which deployers of high-risk AI systems must carry out a fundamental rights impact "
+    "assessment?":
+        "Quels déployeurs de systèmes d'IA à haut risque doivent mener une analyse d'impact "
+        "sur les droits fondamentaux ?",
+    "What right does an affected person have to an explanation of a decision taken with a "
+    "high-risk AI system?":
+        "Quel droit une personne concernée a-t-elle d'obtenir une explication d'une décision "
+        "prise à l'aide d'un système d'IA à haut risque ?",
+    # filings_sections
     "What products does Apple design, manufacture and market?":
         "Quels produits Apple conçoit-elle, fabrique-t-elle et commercialise-t-elle ?",
+    "Why is Apple's dependence on iPhone sales a risk factor?":
+        "Pourquoi la dépendance d'Apple aux ventes d'iPhone est-elle un facteur de risque ?",
+    "What is the EU Digital Markets Act Article 5(4) investigation about?":
+        "Sur quoi porte l'enquête de l'UE au titre de l'article 5, paragraphe 4, du "
+        "Digital Markets Act ?",
     "Who has overall responsibility for managing cybersecurity risks at Apple?":
         "Qui a la responsabilité globale de la gestion des risques de cybersécurité chez "
         "Apple ?",
+    "How many full-time equivalent employees did Apple have?":
+        "Combien d'employés en équivalent temps plein Apple comptait-elle ?",
     "Which products and services drove Apple's net sales growth?":
         "Quels produits et services ont porté la croissance du chiffre d'affaires net "
         "d'Apple ?",
-    "How many full-time equivalent employees did Apple have?":
-        "Combien d'employés en équivalent temps plein Apple comptait-elle ?",
+    "What is the civil antitrust lawsuit the Department of Justice filed against Apple in "
+    "March 2024?":
+        "Quelle est la plainte civile antitrust que le ministère américain de la Justice a "
+        "déposée contre Apple en mars 2024 ?",
+    "What payment services such as Apple Pay and Apple Card does Apple offer?":
+        "Quels services de paiement, comme Apple Pay et Apple Card, Apple propose-t-elle ?",
+    # filings_statements
     "What were Apple's total net sales in fiscal 2025?":
         "Quel a été le chiffre d'affaires net total d'Apple pour l'exercice 2025 ?",
+    "How much cash and cash equivalents did Apple hold on September 27, 2025?":
+        "Combien de trésorerie et d'équivalents de trésorerie Apple détenait-elle au "
+        "27 septembre 2025 ?",
+    "What was Apple's total term debt, current and non-current, at September 27, 2025?":
+        "Quel était le total de la dette à terme d'Apple, courante et non courante, au "
+        "27 septembre 2025 ?",
     "What was Apple's total shareholders' equity at September 27, 2025?":
         "Quel était le total des capitaux propres d'Apple au 27 septembre 2025 ?",
-    "What was Apple's gross margin in fiscal 2025, in dollars?":
-        "Quelle a été la marge brute d'Apple pour l'exercice 2025, en dollars ?",
     "How much did Apple spend on property, plant and equipment in fiscal 2025?":
         "Combien Apple a-t-elle dépensé en immobilisations corporelles (terrains, "
         "installations et équipements) pour l'exercice 2025 ?",
+    "What was Apple's gross margin in fiscal 2025, in dollars?":
+        "Quelle a été la marge brute d'Apple pour l'exercice 2025, en dollars ?",
+    "How much did Apple spend on research and development in fiscal 2025?":
+        "Combien Apple a-t-elle dépensé en recherche et développement pour l'exercice 2025 ?",
+    "By what percentage did Apple's total net sales grow from fiscal 2024 to fiscal 2025?":
+        "De quel pourcentage le chiffre d'affaires net total d'Apple a-t-il augmenté entre "
+        "l'exercice 2024 et l'exercice 2025 ?",
 }
 
+
+# How many example buttons the empty screen offers per corpus: three rows of two.
+N_EXAMPLES = 6
 
 # Shown under the French example buttons. The corpora are English, and retrieval
 # measured much lower for questions in another language than for the original
@@ -225,7 +267,7 @@ def style_citations(answer_text: str, n_sources: int) -> str:
     return _CITATION_RE.sub(repl, escaped)
 
 
-def example_questions(eval_path: Path, n: int = 4) -> list[str]:
+def example_questions(eval_path: Path, n: int = N_EXAMPLES) -> list[str]:
     """Pick `n` example questions spread evenly through a corpus's eval file.
 
     The eval sets are grouped by section, so taking evenly spaced items rather than
@@ -250,7 +292,7 @@ def example_questions(eval_path: Path, n: int = 4) -> list[str]:
     return [questions[int(i * step)] for i in range(n)]
 
 
-def localized_examples(eval_path: Path, ui_lang: str = "en", n: int = 4) -> list[str]:
+def localized_examples(eval_path: Path, ui_lang: str = "en", n: int = N_EXAMPLES) -> list[str]:
     """Example questions for a corpus, shown in the requested UI language.
 
     The same questions as `example_questions` are picked, so both languages offer

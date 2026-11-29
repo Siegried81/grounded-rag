@@ -110,7 +110,8 @@ def test_corpora_shape(setup, client):
     assert c["sources"] == ["doc1.txt", "doc2.txt"]
     assert c["languages"] == ["English"]
     assert c["has_bm25"] is False and c["modes"] == ["dense"]
-    assert c["examples"] == ["Question 0?", "Question 2?", "Question 4?", "Question 6?"]
+    assert c["examples"] == ["Question 0?", "Question 1?", "Question 2?", "Question 4?",
+                            "Question 5?", "Question 6?"]
 
 
 def test_ask_answer_path(setup, client, monkeypatch):

@@ -63,7 +63,7 @@ then `docker compose --profile api up --build` and open http://localhost:8002.
 |---|---|---|
 | GET | `/api/health` | Liveness check (`{"status": "ok"}`). |
 | GET | `/api/config[?corpus=NAME][&ui_lang=en\|fr]` | Badges (LLM provider and model, embedding provider, default retrieval mode, `reranker` model or `null`, refusal threshold, grounding bar), `llm_key_configured` (a boolean only, never a key), pipeline steps, limitations and the selectable answer `languages`. |
-| GET | `/api/corpora[?ui_lang=en\|fr]` | Indexed corpora with a display `label` (the folder `name` stays the value to send back), documents, chunks, PDF pages, detected languages, file list, available modes and 4 example questions (`examples_by_language`). |
+| GET | `/api/corpora[?ui_lang=en\|fr]` | Indexed corpora with a display `label` (the folder `name` stays the value to send back), documents, chunks, PDF pages, detected languages, file list, available modes and 6 example questions (`examples_by_language`). |
 | GET | `/api/document?corpus=NAME&source=FILE[&q=QUESTION]` | One cited document in full, so a citation can be read in context: `{corpus, source, chars, shown_chars, truncated, text_html}`. `q` only decides which words are marked. |
 | POST | `/api/ask` | `{corpus, question, mode?, top_k?, use_mmr?, language?, ui_lang?}` -> answer, refusal, sources, verification, latency and error. |
 | POST | `/api/ask/stream` | Same body; `text/event-stream` of `sources` (passages, none cited yet), `delta` (`{text}`, raw model text) and a final `done` whose data is exactly the `/api/ask` response. |
