@@ -38,7 +38,7 @@ Two things stay the same whatever you switch on:
    a small monthly amount and an email alert at 50 % and 90 %.
 3. Pick a small, non-reasoning chat model (a "mini" model). The client sends
    `temperature: 0`, which reasoning models refuse.
-4. Azure AI Search has a free tier: three indexes, enough for the two corpora.
+4. Azure AI Search has a free tier: three indexes, enough for the three corpora.
 5. When you are done, delete the resource group. That stops every cost at once.
 
 Azure OpenAI is not open on every student subscription. If the portal refuses

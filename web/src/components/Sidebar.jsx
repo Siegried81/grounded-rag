@@ -72,11 +72,12 @@ export default function Sidebar({
           <label htmlFor="corpus" className="label">{t("corpus")}</label>
           <select id="corpus" value={corpus || ""} onChange={(e) => onCorpus(e.target.value)}>
             {corpora.map((c) => (
-              <option key={c.name} value={c.name}>{c.name}</option>
+              <option key={c.name} value={c.name}>{c.label || c.name}</option>
             ))}
           </select>
           {current && (
             <>
+              <p className="caption">{t("corpusFolder", { value: current.name })}</p>
               <div className="stats">
                 <div className="stat"><span className="stat-n">{current.documents}</span><span>{t("documents")}</span></div>
                 <div className="stat"><span className="stat-n">{current.chunks}</span><span>{t("chunks")}</span></div>

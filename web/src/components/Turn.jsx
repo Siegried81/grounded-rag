@@ -87,12 +87,21 @@ function Nli({ nli }) {
   );
 }
 
+// The server decides the badge (rag/ui_helpers.verification_status); `ok` is the
+// fallback for a server that predates `status`.
+const BADGE = {
+  verified: { cls: "ok", key: "verified" },
+  partial: { cls: "partial", key: "partlyVerified" },
+  issues: { cls: "bad", key: "issuesFound" },
+};
+
 function Verification({ v }) {
   const { t } = useT();
+  const badge = BADGE[v.status] || BADGE[v.ok ? "verified" : "issues"];
   return (
-    <section className={`verify ${v.ok ? "ok" : "bad"}`} aria-label={t("verification")}>
+    <section className={`verify ${badge.cls}`} aria-label={t("verification")}>
       <div className="verify-head">
-        <span className="verify-badge">{v.ok ? t("verified") : t("issuesFound")}</span>
+        <span className="verify-badge">{t(badge.key)}</span>
         <span>
           {t("grounding")} <strong>{v.grounding_score.toFixed(2)}</strong>
         </span>
@@ -272,6 +281,9 @@ export default function Turn({ turn }) {
 
           {r && !r.refused && (
             <>
+              {r.leak_blocked && (
+                <div className="banner warn" role="note">{t("leakBlocked")}</div>
+              )}
               {r.answer && (
                 <div className="answer">
                   <Markdown text={r.answer} renderCite={renderCite} />
@@ -291,6 +303,9 @@ export default function Turn({ turn }) {
           {r && (
             <div className="latency-row">
               {r.answer && !r.refused && <AnswerLanguage language={r.language || turn.requestedLanguage} />}
+              {r.answer && r.provider && (
+                <span className="chip">{t("answeredBy", { provider: r.provider })}</span>
+              )}
               <Latency latency={r.latency} />
             </div>
           )}

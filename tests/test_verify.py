@@ -386,3 +386,19 @@ def test_numbers_helper_is_the_contract_route_or_roam_imports():
         "416161", "416161000000", "2.5"}
     assert _numbers("no figure at all") == set()
     assert isinstance(_numbers("1"), set)
+
+
+@pytest.mark.parametrize("answer", [
+    "1) Providers must keep logs [S1]\n2) Fines reach EUR 15 million [S1]",
+    "(2) Deployers must inform workers [S1]",
+    "1. Providers must keep logs [S1]\n2. Fines reach EUR 15 million [S1]",
+])
+def test_list_markers_are_not_figures(answer):
+    """A numbered list's markers are layout, not claims, so they need no support in the source."""
+    src = _src("Providers must keep logs. Deployers must inform workers. Fines reach EUR 15 000 000.")
+    assert verify_answer(answer, [src]).unsupported_numbers == []
+
+
+def test_a_wrong_figure_in_a_list_item_is_still_flagged():
+    src = _src("Fines reach EUR 15 000 000.")
+    assert verify_answer("1) Fines reach EUR 35 million [S1]", [src]).unsupported_numbers != []

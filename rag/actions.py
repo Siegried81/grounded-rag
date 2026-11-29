@@ -76,6 +76,7 @@ SYSTEM = (
 OWNER_MISSING = "owner_missing"
 OWNER_UNKNOWN = "owner_unknown"
 OWNER_AMBIGUOUS = "owner_ambiguous"
+OWNER_NOT_IN_TRANSCRIPT = "owner_not_in_transcript"
 DUE_DATE_MISSING = "due_date_missing"
 DUE_DATE_BEFORE_MEETING = "due_date_before_meeting"
 DUE_DATE_MISMATCH = "due_date_does_not_match_words"
@@ -260,6 +261,27 @@ def check_date_words(due: date, words: str) -> str | None:
     return None if pinned else DUE_DATE_UNVERIFIED
 
 
+def _contains_words(haystack: str, needle: str) -> bool:
+    """True when `needle` occurs in `haystack` as whole words (both from `normalize_text`).
+
+    A plain substring test says the due word "may" is in "the mayor will do it";
+    padding both sides with a space makes the match respect word boundaries.
+    """
+    return f" {needle} " in f" {haystack} "
+
+
+def owner_in_transcript(owner: str, haystack: str) -> bool:
+    """True when the owner's name, or any word of it, is written in the transcript.
+
+    Any word counts so "Sofie Peeters" is found when the transcript only says
+    "Sofie"; a name the model made up appears nowhere. `haystack` is the
+    normalised transcript.
+    """
+    wanted = normalize_text(owner)
+    return _contains_words(haystack, wanted) or any(
+        _contains_words(haystack, word) for word in wanted.split())
+
+
 def review(extraction: Extraction, transcript: str, directory: list[Person],
            meeting_date: date) -> list[ReviewedAction]:
     """Run the Python checks on every extracted action and attach its flags."""
@@ -268,6 +290,8 @@ def review(extraction: Extraction, transcript: str, directory: list[Person],
     for a in extraction.actions:
         owner_id, owner_flag = match_owner(a.owner, directory)
         flags = [owner_flag] if owner_flag else []
+        if a.owner and a.owner.strip() and not owner_in_transcript(a.owner, haystack):
+            flags.append(OWNER_NOT_IN_TRANSCRIPT)
         quote = normalize_text(a.source_sentence)
         if a.due_date is None:
             flags.append(DUE_DATE_MISSING)
@@ -275,7 +299,7 @@ def review(extraction: Extraction, transcript: str, directory: list[Person],
             if a.due_date < meeting_date:
                 flags.append(DUE_DATE_BEFORE_MEETING)
             words = normalize_text(a.due_text or "")
-            if not words or words not in quote:
+            if not words or not _contains_words(quote, words):
                 flags.append(DEADLINE_NOT_IN_QUOTE)
             elif date_flag := check_date_words(a.due_date, words):
                 flags.append(date_flag)

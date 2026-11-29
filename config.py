@@ -235,7 +235,9 @@ GROQ_API_KEYS = [
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free")
-OLLAMA_LLM_MODEL = os.getenv("OLLAMA_LLM_MODEL", "llama3.2:3b")
+# gemma4:12b (8 GB) beat llama3.2:3b (2 GB) on every eval of 2026-11-29 but
+# wants a GPU; on a CPU-only host set OLLAMA_LLM_MODEL=llama3.2:3b.
+OLLAMA_LLM_MODEL = os.getenv("OLLAMA_LLM_MODEL", "gemma4:12b")
 # Hugging Face Inference Providers: one OpenAI-compatible router in front of
 # several hosts, paid from the account's credits (a 402 once they run out,
 # which falls through like any other failure). The token is the same one

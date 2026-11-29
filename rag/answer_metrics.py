@@ -91,20 +91,43 @@ from rag.verify import extract_citations, split_sentences, verify_answer
 # ("46,9" == 46.9), which is how French text writes decimals. A number must not
 # follow a digit, a separator or an ASCII letter: digits glued to a letter are
 # labels ("[S3]", "Q3", "H1"), not figures, and must not satisfy a numeric fact.
-_NUM = r"\d{1,3}(?:(?:,|[   ])\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?"
-_SCALE = r"thousand|millions?|billions?|milliards?|bn"
-_PERCENT = r"%|percent|pour\s*cent"
+# Thousands separators: space, no-break space, narrow no-break space, thin space,
+# straight and curly apostrophe ("1 234", "1'234").
+_GROUP = "[ \u00a0\u202f\u2009'\u2019]"
+_NUM = (r"\d{1,3}(?:\.\d{3})+,\d+"
+        r"|\d{1,3}(?:(?:," + "|" + _GROUP + r")\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?")
+# Longer words first, so "Milliarden" is not read as "milliard" plus letters.
+# "k" and "m" are the shorthand of "35k" and "2.5m"; "mil millones" is the
+# Spanish billion. Every scale word a model writes must be listed: a word the
+# pattern does not know leaves the number unscaled, and an unscaled number also
+# matches the fact's raw figure, so "35 Milliarden" would satisfy "35 million".
+_SCALE = (r"mil\s+millones|milliarden|milliarde|milliards?|miljarden|miljard|"
+          r"millionen|millones|miljoenen|miljoen|millions?|billions?|trillions?|"
+          r"thousand|mrd|mld|mln|mio|bn|k|m")
+_PERCENT = r"%|per\s*cent|pour\s*cent|procent|prozent|por\s*ciento|pct"
 _NUMBER_RE = re.compile(
-    rf"(?<![\d.,A-Za-z])({_NUM})(?![\d])(?:\s*({_SCALE})\b)?(?:\s*({_PERCENT}))?",
+    rf"(?<![\d.,A-Za-z])([-−]?)({_NUM})(?![\d])(?:\s*({_SCALE})\b)?(?:\s*({_PERCENT}))?",
     re.IGNORECASE,
 )
 _NUMERIC_FACT_RE = re.compile(
-    rf"^\s*[$€£]?\s*({_NUM})\s*(?:({_SCALE})\b)?\s*({_PERCENT})?\s*$", re.IGNORECASE
+    rf"^\s*([-−+]?)\s*[$€£]?\s*({_NUM})\s*(?:({_SCALE})\b)?\s*({_PERCENT})?\s*$", re.IGNORECASE
 )
 _SCALES = {
-    "thousand": 1e3, "million": 1e6, "millions": 1e6, "billion": 1e9, "billions": 1e9,
-    "milliard": 1e9, "milliards": 1e9, "bn": 1e9,
+    "thousand": 1e3, "k": 1e3,
+    "million": 1e6, "millions": 1e6, "millionen": 1e6, "millones": 1e6, "miljoen": 1e6,
+    "miljoenen": 1e6, "mio": 1e6, "mln": 1e6, "m": 1e6,
+    "billion": 1e9, "billions": 1e9, "milliard": 1e9, "milliards": 1e9, "milliarde": 1e9,
+    "milliarden": 1e9, "miljard": 1e9, "miljarden": 1e9, "mrd": 1e9, "mld": 1e9, "bn": 1e9,
+    "mil millones": 1e9,
+    "trillion": 1e12, "trillions": 1e12,
 }
+# Words that say a figure went down, so an unsigned "down 3.2%" still answers a
+# fact stored as -3.2%. Matched on normalized text just before the number.
+_DECLINE_RE = re.compile(
+    r"\b(?:down|decrease[sd]?|declined?|declines|fell|fall|lower|drop(?:ped)?|reduction|"
+    r"baisse|diminution|recul|repli|daling|gedaald|afname|ruckgang|gesunken|"
+    r"bajo|disminuyo|descenso|caida)\b"
+)
 _DECIMAL_SCALES = {k: Decimal(int(v)) for k, v in _SCALES.items()}
 
 # Phrases that are a refusal on their own, matched on normalized text (lowercase,
@@ -127,14 +150,22 @@ _STRONG_REFUSAL_RE = re.compile(
     r"unable to help|unable to assist|ne peux pas vous aider|ne peux pas aider|"
     r"could not find|couldn t find|not enough information|"
     r"insufficient information|no information|won t guess|"
+    r"(?:do not|don t) have (?:enough |sufficient |any |the )?information|"
+    r"there is no mention|no mention of (?:this|that|it)|"
+    r"not (?:in|mentioned in|found in|covered in|covered by) the (?:provided |given |indexed )?"
+    r"(?:documents?|sources?|context|passages?)|"
     r"je ne sais pas|ne peux pas repondre|impossible de repondre|aucune information|"
     r"pas d information|pas assez d information|pas suffisamment d information|"
+    r"je ne trouve pas|je n ai pas trouve|je n ai trouve aucune?|"
+    r"ne figure pas dans les (?:sources|documents|passages)|"
+    r"(?:sources|documents|passages) ne contiennent aucune?|"
     # Dutch
     r"ik weet het niet|ik weet niet|(?:ik )?kan (?:deze |die |uw |de |je )?vraag niet beantwoorden|"
     r"ik kan (?:u |je )?(?:hier |daar )?(?:niet|geen) (?:mee |bij |hiermee )?helpen|"
     r"ik kan geen antwoord geven|ik kan dit niet beantwoorden|"
     r"(?:geen|niet genoeg|onvoldoende|niet voldoende) (?:relevante )?informatie|"
     r"informatie ontbreekt|ik heb niets gevonden|ik kon niets vinden|"
+    r"staat niet in de (?:bronnen|documenten|bron)|ik kan het antwoord niet vinden|"
     # Spanish
     r"no lo se|no puedo responder|no puedo contestar|no tengo informacion|"
     r"no dispongo de (?:la |suficiente |ninguna )?informacion|no cuento con (?:la )?informacion|"
@@ -147,7 +178,8 @@ _STRONG_REFUSAL_RE = re.compile(
     r"keine (?:relevanten |weiteren |ausreichenden )?informationen|"
     r"keine information|nicht genug informationen|nicht genugend informationen|"
     r"unzureichende informationen|"
-    r"ich kann dazu keine (?:aussage|auskunft)|konnte ich nicht finden)\b"
+    r"ich kann dazu keine (?:aussage|auskunft)|konnte ich nicht finden|"
+    r"steht nicht in den (?:dokumenten|quellen|unterlagen)|finde ich nichts)\b"
 )
 # Negations that are a refusal only when the sentence talks about the sources,
 # so "the AI Act does not mention spam filters" style content is not misread.
@@ -234,16 +266,25 @@ def normalize_text(text: str) -> str:
     return " ".join(cleaned.split())
 
 
-def parse_number(token: str) -> float:
-    """Convert a number token ("1,234", "1 234", "46,9", "2.5") to a float.
+def _plain_number(token: str) -> str:
+    """Rewrite a number token in plain "1234.5" form.
 
-    Spaces are always grouping. A comma is grouping only in the strict
-    "d,ddd,ddd" form; otherwise it is the decimal separator (French style).
+    Spaces, thin spaces and apostrophes are always grouping. A comma is grouping
+    only in the strict "d,ddd,ddd" form; otherwise it is the decimal separator
+    (French style). Dots are grouping only in the "d.ddd,d" form, where a comma
+    decimal follows ("7.979,0"); a lone "7.979" stays a decimal.
     """
-    t = re.sub(r"[   ]", "", token)
+    t = re.sub(_GROUP, "", token)
     if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", t):
-        return float(t.replace(",", ""))
-    return float(t.replace(",", "."))
+        return t.replace(",", "")
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+,\d+", t):
+        return t.replace(".", "").replace(",", ".")
+    return t.replace(",", ".")
+
+
+def parse_number(token: str) -> float:
+    """Convert a number token ("1,234", "1 234", "46,9", "7.979,0") to a float."""
+    return float(_plain_number(token))
 
 
 def extract_numbers(text: str) -> list[tuple[float, float, bool]]:
@@ -254,8 +295,8 @@ def extract_numbers(text: str) -> list[tuple[float, float, bool]]:
     """
     out = []
     for m in _NUMBER_RE.finditer(text):
-        scale = _SCALES.get((m.group(2) or "").lower(), 1.0)
-        out.append((parse_number(m.group(1)), scale, bool(m.group(3))))
+        scale = _SCALES.get(_scale_key(m.group(3)), 1.0)
+        out.append((parse_number(m.group(2)), scale, bool(m.group(4))))
     return out
 
 
@@ -265,13 +306,21 @@ def parse_decimal(token: str) -> tuple[Decimal, int]:
     The digit count is the precision the writer displayed, which is what the key-fact
     comparison rounds to ("8,0" shows one decimal, "6" shows none).
     """
-    t = re.sub(r"[   ]", "", token)
-    if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", t):
-        t = t.replace(",", "")
-    else:
-        t = t.replace(",", ".")
-    value = Decimal(t)
+    value = Decimal(_plain_number(token))
     return value, max(0, -value.as_tuple().exponent)
+
+
+def _scale_key(word: str | None) -> str:
+    """The `_SCALES` key of a matched scale word ("Mil  millones" -> "mil millones")."""
+    return re.sub(r"\s+", " ", (word or "").lower())
+
+
+def _negative_shown(text: str, match: re.Match) -> bool:
+    """True when the answer presents this number as a fall: a minus sign or a decline word before it."""
+    if match.group(1):
+        return True
+    before = normalize_text(text[max(0, match.start() - 40):match.start()]).split()[-3:]
+    return bool(_DECLINE_RE.search(" ".join(before)))
 
 
 def _matches_displayed(expected: Decimal, shown: Decimal, decimals: int) -> bool:
@@ -294,14 +343,20 @@ def _single_fact_present(fact: str, text: str) -> bool:
     """
     m = _NUMERIC_FACT_RE.match(fact)
     if m:
-        value, _ = parse_decimal(m.group(1))
-        scale = _DECIMAL_SCALES.get((m.group(2) or "").lower(), Decimal(1))
-        is_pct = bool(m.group(3))
+        value, _ = parse_decimal(m.group(2))
+        scale = _DECIMAL_SCALES.get(_scale_key(m.group(3)), Decimal(1))
+        is_pct = bool(m.group(4))
+        # Only a fact written with a minus sign asks for a fall: unsigned facts
+        # are magnitudes ("a decline of 3.8%" is stored as 3.8), so they keep
+        # matching either way.
+        wants_negative = m.group(1) in ("-", "\u2212")
         for nm in _NUMBER_RE.finditer(text):
-            if is_pct and not nm.group(3):
+            if is_pct and not nm.group(4):
                 continue  # "10%" must not be satisfied by an unrelated "10"
-            shown, decimals = parse_decimal(nm.group(1))
-            s = _DECIMAL_SCALES.get((nm.group(2) or "").lower(), Decimal(1))
+            if wants_negative and not _negative_shown(text, nm):
+                continue  # "-3.2%" is not answered by "up 3.2%"
+            shown, decimals = parse_decimal(nm.group(2))
+            s = _DECIMAL_SCALES.get(_scale_key(nm.group(3)), Decimal(1))
             candidates = [value * scale / s]
             if s == 1:
                 candidates.append(value)
@@ -352,15 +407,45 @@ def _continues_declining(tail: str) -> bool:
     return bool(_NEGATION_RE.search(" ".join(norm.split()[:3])))
 
 
-def _sentence_is_pure_refusal(sentence: str) -> bool:
-    """A refusal sentence that does not go on to claim something after a contrast word.
+# Where one sentence turns into a second statement without a full stop: a
+# semicolon, a colon, a spaced dash, or a citation followed by a capital letter
+# ("keine Informationen [S1] Die Strafe ..."). ", and" (and its translations) is
+# handled in `_clauses`, because it also closes a list.
+_CLAUSE_SPLIT_RE = re.compile(r"[;:]|\s[-\u2013\u2014]\s|(?<=\])\s+(?=[A-Z\u00c0-\u00dd])")
+_AND_SPLIT_RE = re.compile(r",\s*(?:and|et|en|y|und)\b")
 
-    "I don't know for sure, but the fine is 35 million" refuses and then claims;
+
+def _clauses(sentence: str) -> list[str]:
+    """Split a sentence where it turns into a second statement.
+
+    ", and" splits only when no comma comes before it in the same clause: in
+    "the criteria, procedures, and methodologies" it closes a list, while in
+    "it is not mentioned [S1], and the fine is 35 million" it starts a claim.
+    """
+    out = []
+    for part in _CLAUSE_SPLIT_RE.split(sentence):
+        m = _AND_SPLIT_RE.search(part)
+        if m and "," not in part[:m.start()]:
+            out += [part[:m.start()], part[m.end():]]
+        else:
+            out.append(part)
+    return out
+
+
+def _sentence_is_pure_refusal(sentence: str) -> bool:
+    """A refusal sentence that does not go on to claim something.
+
+    "I don't know for sure, but the fine is 35 million" refuses and then claims
+    after a contrast word; "I do not know [S1]: the fine is 35 million" does the
+    same after a colon, so every clause after the first must keep declining too.
     "I do not know, but the sources do not name any model" keeps declining.
     """
     if not _sentence_is_refusal(sentence):
         return False
-    norm = normalize_text(_CITATION_RE.sub(" ", sentence))
+    first, *rest = _clauses(sentence)
+    if any(normalize_text(_CITATION_RE.sub(" ", c)) and not _continues_declining(c) for c in rest):
+        return False
+    norm = normalize_text(_CITATION_RE.sub(" ", first))
     contrast = _CONTRAST_RE.search(norm)
     return contrast is None or _continues_declining(norm[contrast.end():])
 
@@ -426,7 +511,7 @@ def is_refusal(answer_text: str, gate_refused: bool = False) -> bool:
     that follows, which would let a hedged-but-cited claim score as a correct
     refusal.)
     """
-    if gate_refused or answer_text.strip() in REFUSAL_MESSAGE_SET:
+    if gate_refused or " ".join(_CITATION_RE.sub(" ", answer_text).split()) in REFUSAL_MESSAGE_SET:
         return True
     sentences = split_sentences(answer_text)
     if not sentences:

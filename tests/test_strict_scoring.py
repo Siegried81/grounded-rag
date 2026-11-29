@@ -152,3 +152,121 @@ def test_refusals_in_dutch_spanish_german(text):
 ])
 def test_content_in_dutch_spanish_german_is_not_a_refusal(text):
     assert not is_refusal(text)
+
+
+# --- a refusal that goes on to claim, without a full stop ---------------------
+
+@pytest.mark.parametrize("answer", [
+    "The sources do not mention it [S1]; the fine is 35 million [S1].",
+    "I do not know [S1]: the fine is 35 million.",
+    "Je ne sais pas [S1]; l'amende est de 35 millions.",
+    "The sources do not mention it [S1], and the fine is 35 million [S1].",
+    "No hay información; las multas llegan al 7 % [S1].",
+    "keine Informationen [S1] Die Strafe beträgt 35 Mio. [S2]",
+])
+def test_a_claim_after_a_clause_break_is_an_answer(answer):
+    assert not is_refusal(answer)
+
+
+@pytest.mark.parametrize("answer", [
+    "The sources do not mention the fine [S1].",
+    "I do not know; the sources do not say [S1].",
+    "I don't know [S1]. The sources describe the general fine regime [S2].",
+    # gemma4:12b, aa-17: the ", and" closes a list, it does not start a claim.
+    "I do not know which specific general-purpose AI models the Commission has "
+    "designated as presenting a systemic risk, as the provided sources only describe "
+    "the criteria, procedures, and methodologies for such designations rather than "
+    "listing specific models [S2][S3][S4][S5].",
+])
+def test_a_refusal_that_keeps_declining_stays_a_refusal(answer):
+    assert is_refusal(answer)
+
+
+# --- scale and percent words in the answer languages --------------------------
+
+@pytest.mark.parametrize("fact, answer, expected", [
+    ("35 million", "35 Milliarden", False),
+    ("35 million", "35 miljard", False),
+    ("35 million", "35 mld", False),
+    ("35 million", "35 Mrd", False),
+    ("35 million", "35 trillion", False),
+    ("35 million", "35k", False),
+    ("35 billion", "35 Mio", False),
+    ("1.5 billion", "1.5 trillion", False),
+    ("2.5 million", "2.5m", True),
+    ("35 million", "35 Mio.", True),
+    ("35 million", "35 miljoen", True),
+    ("35 billion", "35 Milliarden", True),
+    ("35 million", "35 millones", True),
+    ("35 billion", "35 mil millones", True),
+    ("35 million", "35", True),  # a table copied "in millions"
+])
+def test_scale_words(fact, answer, expected):
+    assert key_fact_present(fact, answer) is expected
+
+
+@pytest.mark.parametrize("answer", ["46.9 per cent", "46,9 procent", "46,9 Prozent",
+                                    "46,9 por ciento", "46.9 pct", "46.9 %"])
+def test_percent_words(answer):
+    assert key_fact_present("46.9%", answer)
+
+
+def test_a_percent_fact_still_needs_a_percent_sign_or_word():
+    assert not key_fact_present("46.9%", "46.9")
+
+
+# --- separators and sign ------------------------------------------------------
+
+@pytest.mark.parametrize("fact, answer", [
+    ("7,979 million", "7.979,0 million"),
+    ("1234", "1\u2009234"),
+    ("1234", "1'234"),
+    ("7.979", "7.979"),
+])
+def test_grouping_separators(fact, answer):
+    assert key_fact_present(fact, answer)
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("sales were up 3.2%", False),
+    ("sales were down 3.2%", True),
+    ("a change of -3.2%", True),
+    ("a change of \u22123.2%", True),
+])
+def test_a_negative_fact_needs_a_fall(answer, expected):
+    assert key_fact_present("-3.2%", answer) is expected
+
+
+def test_an_unsigned_fact_matches_either_direction():
+    assert key_fact_present("3.8%", "a decline of 3.8%")
+
+
+# --- refusal phrases the detector used to miss --------------------------------
+
+@pytest.mark.parametrize("answer", [
+    "I'm sorry, but I don't have enough information.",
+    "I do not have information on that.",
+    "There is no mention of this in the sources.",
+    "The answer is not in the provided documents.",
+    "Not mentioned in the sources.",
+    "Je ne trouve pas cette information dans les documents [S1].",
+    "Cette information ne figure pas dans les sources.",
+    "Les sources ne contiennent aucune mention de ce point.",
+    "Je n'ai pas trouvé de réponse dans les documents.",
+    "Dit staat niet in de bronnen.",
+    "Ik kan het antwoord niet vinden in de documenten.",
+    "Das steht nicht in den Dokumenten.",
+    "Dazu finde ich nichts in den Quellen.",
+])
+def test_more_refusal_phrases(answer):
+    assert is_refusal(answer)
+
+
+def test_the_app_refusal_message_with_a_citation_is_a_refusal():
+    from rag.answer import REFUSAL_MESSAGES
+    for message in REFUSAL_MESSAGES.values():
+        assert is_refusal(message + " [S1]")
+
+
+def test_a_content_negation_is_still_an_answer():
+    assert not is_refusal("The AI Act does not mention spam filters.")

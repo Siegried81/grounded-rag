@@ -124,14 +124,18 @@ def test_an_empty_reply_falls_through_to_the_next_provider_and_is_not_cached(mon
     assert llm.complete("p", order=["groq", "openrouter"]) == "from openrouter"
     assert len(urls) == 2 and "groq" in urls[0] and "openrouter" in urls[1]
     assert llm.last_provider() == "openrouter"
-    # The cache holds the real reply and who gave it, never the empty one.
+    # Neither the empty reply nor the fallback's reply is cached: the key names
+    # the whole order, so the fallback's text would outlive Groq's recovery.
+    assert not list((tmp_path / "cache").glob("*.json"))
+    # A reply from the first provider is cached with the provider that gave it,
+    # and a cache hit reports it.
+    assert llm.complete("p", order=["openrouter"]) == "from openrouter"
     [entry] = list((tmp_path / "cache").iterdir())
     assert json.loads(entry.read_text(encoding="utf-8")) == {
         "text": "from openrouter", "provider": "openrouter",
     }
-    # A cache hit reports the provider that produced the stored reply.
     monkeypatch.setattr(llm.requests, "post", lambda *a, **k: _Resp(200, "fresh"))
-    assert llm.complete("p", order=["groq", "openrouter"]) == "from openrouter"
+    assert llm.complete("p", order=["openrouter"]) == "from openrouter"
     assert llm.last_provider() == "openrouter"
 
 

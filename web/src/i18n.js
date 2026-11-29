@@ -45,10 +45,15 @@ const en = {
   languageName: { en: "English", fr: "French", nl: "Dutch" },
   answeredIn: "Answered in {language}",
   answeredInSourceLanguage: "Answered in the language of the sources",
+  // Provider that wrote the answer; with fallback on it can differ from the badge.
+  answeredBy: "Written by {provider}",
+  leakBlocked:
+    "The model's answer repeated the assistant's own instructions, so it was withheld and replaced by a refusal.",
 
   settings: "Settings",
   closeSettings: "Close settings",
   corpus: "Corpus",
+  corpusFolder: "Folder: data/{value} (the name the CLI and the eval files use)",
   documents: "Documents",
   chunks: "Chunks",
   detectedLanguage: "Language (detected): {value}",
@@ -71,6 +76,9 @@ const en = {
   emptyBody:
     "Each answer cites the passages it uses, which are listed underneath with their scores. If nothing in the documents is relevant enough, the assistant says so instead of guessing.",
   tryThese: "Try one of these",
+  // The corpora are in English, so the French example questions carry a warning
+  // (retrieval is weaker across languages); the English examples need none.
+  examplesNote: "",
 
   question: "Question",
   composerPlaceholder: "Ask a question about this corpus",
@@ -90,7 +98,7 @@ const en = {
   // Titles for the error object /api/ask returns in the response body, chosen
   // client-side from `error.kind` so they follow the interface language.
   errorKind: {
-    embedding: "The embedding service failed.",
+    embedding: "Retrieval failed (embedding service or vector index).",
     llm: "The language model failed.",
     index: "This corpus must be re-indexed.",
   },
@@ -124,6 +132,7 @@ const en = {
 
   verification: "Verification",
   verified: "✓ verified",
+  partlyVerified: "◐ partly verified",
   issuesFound: "! issues found",
   grounding: "grounding",
   invalidCitations: "Invalid citations (no such source): {list}",
@@ -168,10 +177,14 @@ const fr = {
   languageName: { en: "anglais", fr: "français", nl: "néerlandais" },
   answeredIn: "Réponse en {language}",
   answeredInSourceLanguage: "Réponse dans la langue des sources",
+  answeredBy: "Rédigée par {provider}",
+  leakBlocked:
+    "La réponse du modèle reprenait les instructions de l'assistant : elle a été écartée et remplacée par un refus.",
 
   settings: "Paramètres",
   closeSettings: "Fermer les paramètres",
   corpus: "Corpus",
+  corpusFolder: "Dossier : data/{value} (le nom qu'utilisent la CLI et les fichiers d'éval)",
   documents: "Documents",
   chunks: "Passages indexés",
   detectedLanguage: "Langue (détectée) : {value}",
@@ -195,6 +208,8 @@ const fr = {
   emptyBody:
     "Chaque réponse cite les passages qu'elle utilise, listés en dessous avec leur score. Si rien dans les documents n'est assez pertinent, l'assistant le dit au lieu de deviner.",
   tryThese: "Essayez l'une de ces questions",
+  examplesNote:
+    "Les documents sont en anglais : les questions posées en anglais donnent les meilleurs résultats.",
 
   question: "Question",
   composerPlaceholder: "Posez une question sur ce corpus",
@@ -211,7 +226,7 @@ const fr = {
   requestFailedHint: "{error}. L'API est-elle démarrée (`uvicorn api.main:app --port 8002`) ?",
   requestTimedOut: "Pas de réponse après {s} secondes (le LLM est peut-être limité en débit). Réessayez.",
   errorKind: {
-    embedding: "Le service d'embeddings a échoué.",
+    embedding: "La recherche a échoué (service d'embeddings ou index vectoriel).",
     llm: "Le modèle de langage a échoué.",
     index: "Ce corpus doit être réindexé.",
   },
@@ -244,6 +259,7 @@ const fr = {
 
   verification: "Vérification",
   verified: "✓ vérifié",
+  partlyVerified: "◐ vérifié en partie",
   issuesFound: "! problèmes détectés",
   grounding: "ancrage",
   invalidCitations: "Citations invalides (source inexistante) : {list}",

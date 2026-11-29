@@ -212,7 +212,7 @@ export default function App() {
       <main className="main">
         <Header
           config={config}
-          corpus={corpus}
+          corpus={current?.label || corpus}
           mode={settings.mode}
           answerLang={answerLang}
           onAnswerLang={setAnswerLang}

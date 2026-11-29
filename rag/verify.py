@@ -60,6 +60,10 @@ _NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
 # 0 and does not continue a longer number: "2024 100" is a year then a count, and
 # "0.350" is a decimal, so neither is merged into one figure.
 _THOUSANDS_RE = re.compile(r"(?<![\d.,])([1-9]\d{0,2})((?:[ ,.\u00a0\u202f]\d{3})+)\b")
+# A numbered-list marker at the start of a line ("1)", "2.", "(3)") is layout,
+# not a figure the sources have to contain, so it is removed before figures are
+# compared. A number later in the line is still checked.
+_LIST_MARKER_RE = re.compile(r"^\s*\(?\d{1,2}[.)]\s+", re.MULTILINE)
 # Negation markers of the three answer languages. A cited sentence that negates
 # while none of its sources negates anything is read as a contradiction
 # candidate: "does not cover" against "covers". A heuristic, so it is reported
@@ -287,7 +291,7 @@ def verify_answer(
         if not cited_here:
             continue
         source_text = " ".join(sources[i - 1].chunk.text for i in cited_here)
-        missing = _unsupported(sentence, source_text)
+        missing = _unsupported(_LIST_MARKER_RE.sub("", sentence), source_text)
         unsupported.extend(n for n in missing if n not in unsupported)
         if _NEGATION_RE.search(_CITATION_RE.sub(" ", sentence)) and not _NEGATION_RE.search(source_text):
             negated.append(sentence)

@@ -162,3 +162,11 @@ def test_fallback_off_pins_every_call_to_the_configured_provider(monkeypatch):
     with pytest.raises(llm.LLMError):
         llm.complete("hi")
     assert calls and all("groq" in u for u in calls)
+
+
+def test_answer_records_the_provider_that_wrote_it(monkeypatch):
+    monkeypatch.setattr(llm, "complete", lambda prompt, system=None: "Logs are kept [S1].")
+    monkeypatch.setattr(llm, "last_provider", lambda: "ollama")
+    retrieved = [Retrieved(Chunk("c1", "Logs are kept.", "a.txt", 0, "c"), 0.9)]
+    assert answer.answer_question("q", retrieved).provider == "ollama"
+    assert answer.answer_question("q", []).provider is None  # a gate refusal calls no model

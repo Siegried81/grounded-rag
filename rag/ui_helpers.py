@@ -14,6 +14,8 @@ import json
 import re
 from pathlib import Path
 
+import config
+
 _CITATION_RE = re.compile(r"\[S(\d+)\]")
 # Bare URLs in passage text. Quotes and angle brackets end the match so a URL
 # written inside markup or a quotation does not swallow what follows it.
@@ -108,6 +110,19 @@ EXAMPLE_TRANSLATIONS_FR = {
         "Combien Apple a-t-elle dépensé en immobilisations corporelles (terrains, "
         "installations et équipements) pour l'exercice 2025 ?",
 }
+
+
+# Shown under the French example buttons. The corpora are English, and retrieval
+# measured much lower for questions in another language than for the original
+# English wording (deep dive 8.5), so the buttons must not suggest that French
+# questions are as reliable.
+EXAMPLES_NOTE_FR = ("Les documents sont en anglais : les questions posées en anglais "
+                    "donnent les meilleurs résultats.")
+
+
+def examples_note(ui_lang: str) -> str | None:
+    """Caption for the example buttons: a warning when they are translated, else None."""
+    return EXAMPLES_NOTE_FR if ui_lang == "fr" else None
 
 
 def pipeline_steps(lang: str = "en") -> list[str]:
@@ -328,8 +343,37 @@ def _explain_refusal_fr(best_score: float | None, threshold: float) -> str:
     )
 
 
+# Display names of the shipped corpora. The folder name stays the value the CLI,
+# the API and the eval files use; a corpus ingested later shows its folder name
+# until it gets a line here.
+CORPUS_LABELS = {
+    "ai_act_sections": "EU AI Act (Regulation 2024/1689)",
+    "filings_sections": "Apple 10-K FY2025: text of six Items",
+    "filings_statements": "Apple 10-K FY2025: financial statements (Item 8)",
+}
+
+
+def corpus_label(name: str) -> str:
+    """The name a person reads for a corpus folder, or the folder name itself."""
+    return CORPUS_LABELS.get(name, name)
+
+
+def verification_status(ok: bool, strict_ok: bool) -> str:
+    """The badge an answer gets: "verified", "partial" or "issues".
+
+    `ok` alone used to decide the badge, so an answer with an uncited claim or a
+    negation its passages do not carry showed "verified" right above the list of
+    those problems. "partial" says what is true: citations and figures check out,
+    but part of the answer was not checked against any passage.
+    """
+    if not ok:
+        return "issues"
+    return "verified" if strict_ok else "partial"
+
+
 def explain_grounding(score: float, min_grounding: float, ok: bool, lang: str = "en",
-                      unsupported_numbers: list[str] | None = None) -> str:
+                      unsupported_numbers: list[str] | None = None,
+                      uncited: int = 0, negated: int = 0) -> str:
     """One line saying what the grounding score measures and whether it passed.
 
     The bar verdict follows the score alone. `ok` can still be False with the
@@ -337,6 +381,9 @@ def explain_grounding(score: float, min_grounding: float, ok: bool, lang: str = 
     cited passages; that reason is then named, so "83%, does not pass the 30%
     bar" can no longer be shown. `unsupported_numbers` comes from the
     VerificationReport; None means the caller does not know them.
+    `uncited` and `negated` count the uncited claims and the negations the cited
+    passages do not carry: on an `ok` answer they are why the badge says
+    "partly verified", so the line names them.
     `lang="fr"` returns it in French; anything else returns English.
     """
     passed_bar = score >= min_grounding
@@ -355,6 +402,14 @@ def explain_grounding(score: float, min_grounding: float, ok: bool, lang: str = 
                 text += " Échec malgré tout : une citation ne renvoie à aucune source."
             else:
                 text += " Échec malgré tout : voir les problèmes listés."
+        if ok and (uncited or negated):
+            parts = []
+            if uncited:
+                parts.append(f"{uncited} affirmation(s) sans citation")
+            if negated:
+                parts.append(f"{negated} négation(s) absente(s) des passages cités")
+            text += (f" Vérifiée en partie seulement : {' et '.join(parts)}, "
+                     "que ce contrôle ne peut pas confirmer.")
         return text
     verdict = "passes" if passed_bar else "does not pass"
     text = (
@@ -369,6 +424,13 @@ def explain_grounding(score: float, min_grounding: float, ok: bool, lang: str = 
             text += " It fails anyway: an invalid citation points to no source."
         else:
             text += " It fails anyway: see the issues listed."
+    if ok and (uncited or negated):
+        parts = []
+        if uncited:
+            parts.append(f"{uncited} claim(s) without a citation")
+        if negated:
+            parts.append(f"{negated} negation(s) the cited passages do not carry")
+        text += f" Only partly verified: {' and '.join(parts)}, which this check cannot confirm."
     return text
 
 
@@ -455,9 +517,9 @@ def llm_error_hint(error_message: str, provider: str) -> str:
         steps.append("or set `OPENROUTER_API_KEY`")
     if "ollama:" in msg:
         steps.append("or start Ollama locally (`OLLAMA_URL`) and pull `OLLAMA_LLM_MODEL`")
-    if any(code in msg for code in ("401", "403", "unauthorized")):
+    if re.search(r"\b40[13]\b|unauthorized", msg):
         steps.insert(0, "check that your API key is valid (it was rejected)")
-    if "429" in msg or "rate" in msg:
+    if re.search(r"\b429\b|rate.?limit|too many requests", msg):
         steps.insert(0, "wait a minute or add `GROQ_API_KEY_2`..`_5` (rate limit hit)")
     if not steps:
         steps.append("check `LLM_PROVIDER` and the matching API key in `.env`")
@@ -478,3 +540,48 @@ def embed_error_hint(provider: str) -> str:
         f"The embedding backend `{provider}` could not be reached. Check `EMBED_PROVIDER` "
         "and the matching `HOSTED_EMBED_*` settings in `.env`."
     )
+
+
+def retrieval_error_hint(embed_provider: str, vector_index: str = "numpy") -> str:
+    """Actionable message when retrieval raised: the embedder, or a remote vector index.
+
+    Retrieval embeds the question and then searches the index, and both can fail
+    with an ordinary exception. With a local index only the embedder can be at
+    fault; with Qdrant or Azure AI Search the index service can be too, and the
+    message says so rather than blaming embeddings for a vector-store outage.
+    """
+    hint = embed_error_hint(embed_provider)
+    if vector_index in ("qdrant", "azure_search"):
+        hint += (f" If the embedding backend is fine, check that the `{vector_index}` "
+                 "vector index is reachable (its URL and key in `.env`).")
+    return hint
+
+
+def llm_model_name() -> str:
+    """Model name of the configured generation provider for the badge (never a key).
+
+    Every provider `rag.llm` can call is listed, so the badge never says "unknown"
+    for a supported one.
+    """
+    return {
+        "groq": config.GROQ_MODEL,
+        "openrouter": config.OPENROUTER_MODEL,
+        "huggingface": config.HF_MODEL,
+        "azure_openai": config.AZURE_OPENAI_DEPLOYMENT,
+        "ollama": config.OLLAMA_LLM_MODEL,
+    }.get(config.LLM_PROVIDER, "unknown")
+
+
+def llm_key_missing() -> bool:
+    """True when the primary hosted provider lacks what it needs (Ollama needs nothing).
+
+    Azure counts as missing until its key, endpoint and deployment are all set,
+    the same rule `rag.llm` uses to skip it. Only this boolean is ever shown.
+    """
+    return {
+        "groq": not config.GROQ_API_KEYS,
+        "openrouter": not config.OPENROUTER_API_KEY,
+        "huggingface": not config.HF_TOKEN,
+        "azure_openai": not (config.AZURE_OPENAI_API_KEY and config.AZURE_OPENAI_ENDPOINT
+                             and config.AZURE_OPENAI_DEPLOYMENT),
+    }.get(config.LLM_PROVIDER, False)

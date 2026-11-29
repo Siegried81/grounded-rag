@@ -261,6 +261,7 @@ def render(name: str, body: list[str]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Read the raw 10-K, cut Item 8 into statement files and write them to --out; return 0."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--raw", type=Path, default=DEFAULT_RAW)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
