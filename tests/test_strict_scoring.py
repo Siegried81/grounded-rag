@@ -171,6 +171,10 @@ def test_content_in_dutch_spanish_german_is_not_a_refusal(text):
     "The sources mention that providers do not give refunds [S1].",
     # "no laws" is a subject of its own, so the continuation states a fact
     "I do not know, but no laws cover military systems [S1].",
+    # the Dutch and German patterns open on the verb, before "dat"/"dass": the
+    # negation that follows is still inside the reported claim
+    "De bronnen vermelden dat aanbieders geen terugbetaling geven [S1].",
+    "Die Quellen erwähnen, dass Anbieter keine Erstattung geben [S1].",
     # "that" is read as a claim clause even when it could be a demonstrative:
     # without a parser, "describe that fine regime" and "mention that providers
     # pay" look alike, and calling a claim a refusal is the costlier mistake.
@@ -188,6 +192,11 @@ def test_a_claim_after_a_clause_break_is_an_answer(answer):
     "I do not know, but do not name any model [S1].",
     # Spanish "no" negates the verb here, it does not open a subject
     "No lo sé, pero no mencionan ningún modelo [S1].",
+    "No lo sé, pero no se menciona ningún modelo [S1].",
+    # a second negation after "maar" is the sources' again, even when one greedy
+    # match covers both
+    "De bronnen vermelden dat aanbieders geen terugbetaling geven, maar ze noemen geen model [S1].",
+    "De bronnen vermelden niet dat aanbieders iets terugbetalen [S1].",
     "The sources do not give an answer [S1].",
     "The sources do not contain the answer, but do not discuss individual models [S1].",
     # aa-19 in eval/results/answer_eval_results.jsonl: after "but", the negation

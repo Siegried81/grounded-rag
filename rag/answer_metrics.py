@@ -421,9 +421,19 @@ def _sentence_is_refusal(sentence: str) -> bool:
     # claim ("providers do not give refunds"), not to the sources: it declines
     # nothing. A contrast word ends that clause, so in "... describe that X, but
     # they do not specify Y" the negation is the sources' again. One weak negation
-    # outside a reported claim is enough.
-    return any(not _inside_reported_claim(norm, m.start())
-               for m in _WEAK_REFUSAL_RE.finditer(norm))
+    # outside a reported claim is enough. The negation words are what is checked,
+    # not the start of the match: the Dutch and German patterns open on the verb
+    # ("vermelden dat aanbieders geen ..."), which comes before the "dat", and one
+    # greedy match can run past a "maar" to a second negation.
+    return any(not _inside_reported_claim(norm, pos)
+               for m in _WEAK_REFUSAL_RE.finditer(norm)
+               for pos in _negation_positions(m))
+
+
+def _negation_positions(match: re.Match) -> list[int]:
+    """Where the negation words of a weak-refusal match sit (its start if it has none)."""
+    found = [match.start() + n.start() for n in _NEGATION_RE.finditer(match.group(0))]
+    return found or [match.start()]
 
 
 def _inside_reported_claim(norm: str, pos: int) -> bool:
@@ -449,10 +459,12 @@ def _continues_declining(tail: str) -> bool:
     # not a fact of its own: "but no fine applies" claims something. A leading
     # "no" (geen, kein) opens a subject of its own ("no laws cover military
     # systems"), so only a continuation with the sources as implied subject declines.
-    # Spanish "no" also negates a verb ("pero no mencionan ningun modelo"): it opens
-    # a subject only when no reporting verb follows it.
+    # Spanish "no" also negates a verb ("pero no mencionan ningun modelo", "pero no
+    # se menciona ningun modelo"): it opens a subject only when no reporting verb
+    # follows it, after the reflexive "se" if there is one.
     words = norm.split()
-    if words[0] in _NEGATIVE_DETERMINERS and not _REPORTING_VERB_RE.fullmatch(" ".join(words[1:2])):
+    verb = words[2:3] if words[1:2] == ["se"] else words[1:2]
+    if words[0] in _NEGATIVE_DETERMINERS and not _REPORTING_VERB_RE.fullmatch(" ".join(verb)):
         return False
     head = " ".join(words[:3])
     return bool(_NEGATION_RE.search(head) and _REPORTING_VERB_RE.search(" ".join(words[:5])))
