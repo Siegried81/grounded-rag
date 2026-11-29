@@ -8,6 +8,11 @@
 # Persistent storage mirrors the Compose named volumes rag_index and rag_logs,
 # plus ollama models. The corpus data is baked into the image (Compose mounted
 # ./data read-only); mount a read-only PVC instead if you keep corpora outside.
+#
+# The image is `siegried/grounded-rag:latest` with imagePullPolicy IfNotPresent so
+# the kind flow in README.md works with a locally built image. On a real cluster,
+# replace `latest` by a `sha-xxxxxxx` tag from the registry (see DOCKERHUB.md), or
+# the pods keep whatever `latest` was the first time a node pulled it.
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -52,6 +57,12 @@ spec:
         app: rag-ingest
     spec:
       restartPolicy: Never
+      # The image runs as uid 10001 (Dockerfile). fsGroup makes the mounted volumes
+      # writable by that user, which a freshly provisioned PVC is not by default.
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
       containers:
         - name: ingest
           image: siegried/grounded-rag:latest
@@ -98,6 +109,12 @@ spec:
       labels:
         app: rag-app
     spec:
+      # The image runs as uid 10001 (Dockerfile). fsGroup makes the mounted volumes
+      # writable by that user, which a freshly provisioned PVC is not by default.
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
       containers:
         - name: app
           image: siegried/grounded-rag:latest
@@ -129,6 +146,15 @@ spec:
               port: 8501
             initialDelaySeconds: 30
             periodSeconds: 30
+          # Restarts a container that stops answering; the same endpoint as the
+          # readiness probe, with a slower start so a cold index load is not killed.
+          livenessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: 8501
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 3
       volumes:
         - name: index
           persistentVolumeClaim:
@@ -165,6 +191,12 @@ spec:
       labels:
         app: rag-api
     spec:
+      # The image runs as uid 10001 (Dockerfile). fsGroup makes the mounted volumes
+      # writable by that user, which a freshly provisioned PVC is not by default.
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
       containers:
         - name: api
           image: siegried/grounded-rag:latest
@@ -197,6 +229,13 @@ spec:
               port: 8002
             initialDelaySeconds: 20
             periodSeconds: 30
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8002
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 3
       volumes:
         - name: index
           persistentVolumeClaim:
@@ -235,7 +274,9 @@ spec:
     spec:
       containers:
         - name: ollama
-          image: ollama/ollama:latest
+          # Pinned to the Ollama release the project runs locally, so a pull never
+          # changes the model server under a deployment.
+          image: ollama/ollama:0.40.18
           ports:
             - containerPort: 11434
           volumeMounts:

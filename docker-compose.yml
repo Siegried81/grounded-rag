@@ -86,7 +86,8 @@ services:
         required: false
 
   ollama:
-    image: ollama/ollama:latest
+    # Pinned to the Ollama release the project runs locally.
+    image: ollama/ollama:0.40.18
     profiles: ["local-llm"]
     volumes:
       # Pulled models are several GB; a named volume keeps them across restarts.

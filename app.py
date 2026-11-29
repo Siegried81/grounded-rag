@@ -24,7 +24,7 @@ from rag.embed import get_embedder
 from rag.ingest import document_paths, ensure_index, read_document
 from rag.lexical import BM25Index
 from rag.nli import nli_summary
-from rag.retrieve import retrieve
+from rag.retrieve import IndexMismatchError, retrieve
 from rag.store import VectorStore
 from rag.verify import extract_citations, verify_answer
 
@@ -126,22 +126,6 @@ def load_document(corpus: str, source: str) -> str | None:
     return None
 
 
-def llm_model_name() -> str:
-    """Model name for the configured generation provider (never a key)."""
-    return {
-        "groq": config.GROQ_MODEL,
-        "openrouter": config.OPENROUTER_MODEL,
-        "ollama": config.OLLAMA_LLM_MODEL,
-    }.get(config.LLM_PROVIDER, "unknown")
-
-
-def llm_key_missing() -> bool:
-    """True when the primary hosted provider has no key (Ollama needs none)."""
-    return (config.LLM_PROVIDER == "groq" and not config.GROQ_API_KEYS) or (
-        config.LLM_PROVIDER == "openrouter" and not config.OPENROUTER_API_KEY
-    )
-
-
 def render_header(corpus: str, mode: str) -> None:
     """Title, the one rule, and badges for corpus / retrieval / model providers."""
     st.title("Grounded RAG assistant")
@@ -149,15 +133,15 @@ def render_header(corpus: str, mode: str) -> None:
         "Answers **only from your documents**, cites every claim as `[S#]`, "
         "and **refuses** when nothing relevant is found."
     )
-    key_badge = '<span class="warn">no LLM key set</span>' if llm_key_missing() else ""
+    key_badge = '<span class="warn">no LLM key set</span>' if ui.llm_key_missing() else ""
     # Shown only when on: a re-ranker changes which passages reach the model.
     rerank_badge = ("" if config.RERANKER == "none"
                     else f"<span>re-ranker: {html.escape(config.RERANK_MODEL)}</span>")
     st.markdown(
         '<div class="badges">'
-        f"<span>corpus: {html.escape(corpus)}</span>"
+        f"<span>corpus: {html.escape(ui.corpus_label(corpus))}</span>"
         f"<span>retrieval: {html.escape(mode)}</span>"
-        f"<span>LLM: {html.escape(config.LLM_PROVIDER)} · {html.escape(llm_model_name())}</span>"
+        f"<span>LLM: {html.escape(config.LLM_PROVIDER)} · {html.escape(ui.llm_model_name())}</span>"
         f"<span>embeddings: {html.escape(config.EMBED_PROVIDER)}</span>"
         f"{rerank_badge}"
         f"{key_badge}</div>",
@@ -174,7 +158,8 @@ def render_sidebar(corpora: list[str]) -> tuple[str, dict]:
     what a refusal means, so it stays a reviewed config value.
     """
     sb = st.sidebar
-    corpus = sb.selectbox("Corpus", corpora)
+    corpus = sb.selectbox("Corpus", corpora, format_func=ui.corpus_label)
+    sb.caption(f"Folder: `data/{corpus}` (the name the CLI and the eval files use)")
     _, bm25, _ = load_resources(corpus)
     stats = load_stats(corpus)
     c1, c2 = sb.columns(2)
@@ -315,13 +300,22 @@ def render_assistant(msg: dict) -> None:
     else:
         if msg.get("llm_error"):
             st.warning(msg["llm_error"])
+        elif msg.get("leak_blocked"):
+            st.warning("The model's answer repeated the assistant's own instructions, so it "
+                       "was withheld and replaced by a refusal.")
+            st.markdown(msg["text"])
         else:
             st.markdown(ui.style_citations(msg["text"], len(msg["sources"])), unsafe_allow_html=True)
             rep = msg["report"]
-            badge = ":green-badge[verified]" if rep.ok else ":orange-badge[issues found]"
+            badge = {"verified": ":green-badge[verified]",
+                     "partial": ":blue-badge[partly verified]",
+                     "issues": ":orange-badge[issues found]"}[ui.verification_status(rep.ok, rep.strict_ok)]
             st.markdown(f"{badge} grounding **{rep.grounding_score:.2f}**")
             st.caption(ui.explain_grounding(rep.grounding_score, config.VERIFY_MIN_GROUNDING, rep.ok,
-                                            unsupported_numbers=rep.unsupported_numbers))
+                                            lang=msg.get("ui_lang", "en"),
+                                            unsupported_numbers=rep.unsupported_numbers,
+                                            uncited=len(rep.uncited_sentences),
+                                            negated=len(rep.negation_mismatches)))
             render_nli(msg.get("nli"))
             if rep.invalid_citations:
                 st.markdown(
@@ -342,6 +336,10 @@ def render_assistant(msg: dict) -> None:
     timing = f"retrieval {msg['t_retrieve']:.2f}s"
     if msg.get("t_answer") is not None:
         timing += f" · answer {msg['t_answer']:.2f}s"
+    if msg.get("provider"):
+        timing += f" · written by {msg['provider']}"
+        if msg["provider"] != config.LLM_PROVIDER:
+            timing += f" (fallback: {config.LLM_PROVIDER} was not used)"
     st.caption(timing)
 
 
@@ -358,17 +356,24 @@ def run_question(question: str, store, bm25, embedder, settings: dict, on_delta=
     without it, because the answer kept and verified is the complete text,
     normalised once the stream has ended (see answer.stream_answer).
     """
+    # The explanations are generated here, so they follow the answer language: the
+    # app has no separate interface-language setting.
+    ui_lang = "fr" if settings["language"] == "fr" else "en"
     msg = {"role": "assistant", "question": question, "refused": False, "text": "",
-           "sources": [], "closest": [], "report": None, "t_answer": None}
+           "sources": [], "closest": [], "report": None, "t_answer": None, "ui_lang": ui_lang}
     t0 = time.perf_counter()
     try:
         retrieved = retrieve(
             question, store, embedder, top_k=settings["top_k"], bm25=bm25,
             mode=settings["mode"], use_mmr=settings["use_mmr"],
         )
-    except Exception:  # embedding backend down or misconfigured
+    except IndexMismatchError as exc:  # the index needs re-ingesting, not a running backend
         msg["t_retrieve"] = time.perf_counter() - t0
-        msg["embed_error"] = ui.embed_error_hint(config.EMBED_PROVIDER)
+        msg["embed_error"] = f"This corpus must be re-indexed. {exc}"
+        return msg
+    except Exception:  # embedding backend or remote vector index down or misconfigured
+        msg["t_retrieve"] = time.perf_counter() - t0
+        msg["embed_error"] = ui.retrieval_error_hint(config.EMBED_PROVIDER, config.VECTOR_INDEX)
         return msg
     msg["t_retrieve"] = time.perf_counter() - t0
 
@@ -379,7 +384,7 @@ def run_question(question: str, store, bm25, embedder, settings: dict, on_delta=
         except Exception:
             msg["closest"] = []
         best = msg["closest"][0].score if msg["closest"] else None
-        msg["refusal_reason"] = ui.explain_refusal(best, config.SCORE_THRESHOLD)
+        msg["refusal_reason"] = ui.explain_refusal(best, config.SCORE_THRESHOLD, lang=ui_lang)
         return msg
 
     msg["sources"] = retrieved
@@ -399,6 +404,10 @@ def run_question(question: str, store, bm25, embedder, settings: dict, on_delta=
         return msg
     msg["t_answer"] = time.perf_counter() - t1
     msg["text"] = answer.text
+    msg["provider"] = answer.provider
+    msg["leak_blocked"] = answer.leak_blocked
+    if answer.leak_blocked:  # the withheld text is the refusal: nothing to verify
+        return msg
     # Outside the try: verification is offline code, so a failure here is a bug
     # to surface, not a provider outage to explain with an API-key hint.
     msg["report"] = verify_answer(answer.text, retrieved, min_grounding=config.VERIFY_MIN_GROUNDING)
@@ -410,7 +419,8 @@ def render_empty_state(corpus: str, language: str) -> None:
     """Short explanation plus clickable example questions from the corpus eval set.
 
     Examples are shown in English unless French answers were picked, so the
-    suggested questions match the language the user is working in.
+    suggested questions match the language the user is working in. The French
+    ones carry a note, because the shipped corpora are in English.
     """
     st.info(
         "Ask a question about the selected corpus. Each answer cites the passages it "
@@ -422,6 +432,9 @@ def render_empty_state(corpus: str, language: str) -> None:
     )
     if examples:
         st.markdown("**Try one of these:**")
+        note = ui.examples_note("fr" if language == "fr" else "en")
+        if note:
+            st.caption(note)
         cols = st.columns(2)
         for i, q in enumerate(examples):
             if cols[i % 2].button(q, key=f"ex-{corpus}-{i}", use_container_width=True):
@@ -463,6 +476,9 @@ def main() -> None:
             else:
                 render_assistant(msg)
 
+    # AI-generated content is disclosed to the reader, as in the React UI.
+    st.caption("Answers are generated by an AI model from the indexed documents and can be "
+               "wrong; check the cited sources.")
     typed = st.chat_input("Ask a question about this corpus")
     question = typed or st.session_state.pop("pending_question", None)
     if not history and not question:

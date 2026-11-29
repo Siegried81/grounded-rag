@@ -183,3 +183,25 @@ def test_default_completion_is_rag_llm_complete(monkeypatch):
     monkeypatch.setattr(llm, "last_provider", lambda: "azure_openai")
     result = actions.extract_actions(TRANSCRIPT, MEETING, DIRECTORY)
     assert result.provider == "azure_openai" and len(result.actions) == 1
+
+
+def test_an_owner_missing_from_the_transcript_is_flagged():
+    """The owner is checked against the transcript like the quote, not only the directory."""
+    [a] = _run(_reply(_act(owner="Zorglub"))).actions
+    assert actions.OWNER_NOT_IN_TRANSCRIPT in a.flags
+
+
+@pytest.mark.parametrize("owner", ["Sofie", "Sofie Peeters", "sofie"])
+def test_an_owner_named_in_the_transcript_is_not_flagged(owner):
+    """A first name, a full name or another case all count as written in the transcript."""
+    [a] = _run(_reply(_act(owner=owner))).actions
+    assert actions.OWNER_NOT_IN_TRANSCRIPT not in a.flags
+
+
+def test_a_due_word_must_match_whole_words_in_the_quote():
+    """"may" is not in "the mayor": a substring test accepted it."""
+    transcript = TRANSCRIPT + "Sofie: The mayor will visit.\n"
+    raw = _reply(_act(due_text="may", due_date="2026-05-01",
+                      source_sentence="The mayor will visit."))
+    [a] = _run(raw, transcript).actions
+    assert actions.DEADLINE_NOT_IN_QUOTE in a.flags

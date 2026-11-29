@@ -57,8 +57,13 @@ OLLAMA_URL_IN_DOCKER=http://host.docker.internal:11434 docker compose up -d app
 ```bash
 docker compose --profile local-llm up -d
 docker compose --profile local-llm exec ollama ollama pull nomic-embed-text
-docker compose --profile local-llm exec ollama ollama pull llama3.2:3b
+docker compose --profile local-llm exec ollama ollama pull gemma4:12b
 ```
+
+`gemma4:12b` is 8 GB and took about 8 s an answer on a 16 GB GPU. It was not
+timed on a CPU; a request that runs past 60 s fails. Without a GPU, pull
+`llama3.2:3b` (2 GB) and set `OLLAMA_LLM_MODEL=llama3.2:3b`: it is lighter and
+weaker (`docs/decisions.md`, 2026-11-29).
 
 Set `LLM_PROVIDER=ollama` in `.env` to generate locally; otherwise Ollama is only
 used as the last fallback.

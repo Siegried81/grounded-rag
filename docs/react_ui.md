@@ -1,19 +1,26 @@
 # React UI
 
-A second front end, next to the Streamlit app (`app.py`, unchanged). It has two parts:
+A second front end, next to the Streamlit app (`app.py`). It has two parts:
 
 - `api/main.py`: a FastAPI server that runs the same pipeline as `app.py`
   (`retrieve` -> `answer_question` -> `verify_answer`, the same per-corpus caching
   and the same explanations from `rag/ui_helpers.py`) and returns JSON.
-- `web/`: a Vite + React 18 single page (plain CSS, no UI kit) that calls that API.
+- `web/`: a Vite + React 19 single page (plain CSS, no UI kit) that calls that API.
 
-Both UIs read the same `.env` and indexes, so they behave identically.
+Both UIs read the same `.env` and indexes and run the same pipeline, so a
+question gets the same passages, answer and verification in either. They differ
+in what surrounds that: the React app has an interface-language toggle (EN / FR)
+separate from the answer language; the Streamlit app has no such setting, so its example
+questions and the refusal and grounding explanations follow the answer language
+(French when "Français" is picked, English otherwise), and its headings and
+buttons stay in English. Both show the AI disclosure, the provider that wrote
+each answer, and a notice when the output check withheld an answer.
 
 ## Prerequisites
 
 - The Python venv with `requirements.txt` installed (it includes `fastapi` and
   `uvicorn`; `httpx`, which the API tests need, is in `requirements-dev.txt`).
-- Node.js 18+ and npm, for the React app only.
+- Node.js 20.19+ or 22.12+ (Vite 8) and npm, for the React app only.
 - At least one built index (`python cli.py ingest --corpus ai_act_sections`).
 
 ## Development (two processes, hot reload)
@@ -56,7 +63,7 @@ then `docker compose --profile api up --build` and open http://localhost:8002.
 |---|---|---|
 | GET | `/api/health` | Liveness check (`{"status": "ok"}`). |
 | GET | `/api/config[?corpus=NAME][&ui_lang=en\|fr]` | Badges (LLM provider and model, embedding provider, default retrieval mode, `reranker` model or `null`, refusal threshold, grounding bar), `llm_key_configured` (a boolean only, never a key), pipeline steps, limitations and the selectable answer `languages`. |
-| GET | `/api/corpora[?ui_lang=en\|fr]` | Indexed corpora with documents, chunks, PDF pages, detected languages, file list, available modes and 4 example questions (`examples_by_language`). |
+| GET | `/api/corpora[?ui_lang=en\|fr]` | Indexed corpora with a display `label` (the folder `name` stays the value to send back), documents, chunks, PDF pages, detected languages, file list, available modes and 4 example questions (`examples_by_language`). |
 | GET | `/api/document?corpus=NAME&source=FILE[&q=QUESTION]` | One cited document in full, so a citation can be read in context: `{corpus, source, chars, shown_chars, truncated, text_html}`. `q` only decides which words are marked. |
 | POST | `/api/ask` | `{corpus, question, mode?, top_k?, use_mmr?, language?, ui_lang?}` -> answer, refusal, sources, verification, latency and error. |
 | POST | `/api/ask/stream` | Same body; `text/event-stream` of `sources` (passages, none cited yet), `delta` (`{text}`, raw model text) and a final `done` whose data is exactly the `/api/ask` response. |
@@ -67,7 +74,7 @@ the limitations. `language` on `/api/ask` is a different setting: it is the
 language the **model** writes the answer in (`auto` / `en` / `fr` / `nl`, default
 `config.DEFAULT_ANSWER_LANGUAGE`). They are deliberately separate, because reading
 the interface in French does not mean wanting French answers about English
-documents (see the phrasing results in the deep dive, §8.5).
+documents (see the phrasing results in the deep dive, §8.4).
 
 `/api/config` and `/api/corpora` work without any LLM key or a running Ollama:
 they load the indexes but never embed or call a model. `/api/document` needs no
@@ -85,6 +92,13 @@ than `MAX_DOCUMENT_CHARS` (400,000) come back cut, with `truncated: true`.
   the server resolved it, so a stored response says which settings produced it
   rather than which ones the client meant to send.
 - `answer`: the LLM text with inline `[S#]` markers, or `null`.
+- `provider`: the provider that wrote `answer` (`groq`, `openrouter`, `ollama`, ...),
+  or `null`. With `LLM_FALLBACK` on it can differ from the configured
+  `llm_provider`, so the UIs show it next to the answer.
+- `leak_blocked`: `true` when the output check found the model repeating the
+  assistant's own instructions and replaced the answer with the refusal text.
+  `verification` is then `null`, the sources are listed uncited, and the UIs
+  show a notice instead of a "verified" badge.
 - `refused` and `refusal`: `{best_score, threshold, explanation, closest[]}`. The
   gate is the dense cosine threshold from `SCORE_THRESHOLD`; it is not a request
   parameter because changing it changes what a refusal means.
@@ -93,9 +107,11 @@ than `MAX_DOCUMENT_CHARS` (400,000) come back cut, with `truncated: true`.
   channel that found the passage. A `bm25` passage can have a low cosine.
   `excerpt_html` is HTML-escaped server-side and only adds `<mark>` tags and
   `<a>` links on bare `http(s)` URLs (`target="_blank" rel="noopener noreferrer"`).
-- `verification`: `{ok, grounding_score, min_grounding, valid_citations,
-  invalid_citations, uncited_sentences, unsupported_numbers, negation_mismatches,
-  explanation, nli}`. `unsupported_numbers` alone can make `ok` false with the
+- `verification`: `{ok, strict_ok, status, grounding_score, min_grounding,
+  valid_citations, invalid_citations, uncited_sentences, unsupported_numbers,
+  negation_mismatches, explanation, nli}`. `status` is the badge both UIs show:
+  `verified` (`strict_ok`), `partial` (`ok`, but an uncited claim or a negation
+  the passages do not carry was left unchecked) or `issues` (not `ok`). `unsupported_numbers` alone can make `ok` false with the
   grounding bar cleared; the explanation then names them. Verification runs
   outside the LLM error handling: a failure there is a bug to surface, not a
   provider outage. `nli` is `null` unless `NLI_CHECK=true`; then it is `{model,
@@ -104,6 +120,8 @@ than `MAX_DOCUMENT_CHARS` (400,000) come back cut, with `truncated: true`.
   is reported beside `ok` and never changes it.
 - `latency`: `{retrieval_s, answer_s}`.
 - `error`: `null`, or `{kind: "embedding" | "llm" | "index", message, hint}`.
+  `embedding` covers any failure of retrieval itself; with `VECTOR_INDEX=qdrant`
+  or `azure_search` its hint also names the vector index as a possible cause.
   `index` means the corpus was indexed with another embedding model than the
   configured one (`IndexMismatchError`): re-run `ingest`. These failures return
   HTTP 200 with the passages still included (none for `index`), as in the
@@ -134,6 +152,9 @@ passages. `GET /api/config` reports `stream_answers` (`STREAM_ANSWERS`, default
   top_k, MMR), the read-only refusal threshold, About / How it works,
   Limitations, and Clear conversation. On narrow screens it becomes a drawer.
 - An empty state with clickable example questions taken from the corpus eval set.
+  The shipped corpora are English, so the French examples carry a note saying
+  that questions asked in English work best (retrieval is weaker across
+  languages, deep dive 8.5).
 - The chat thread. Answers show `[S#]` chips: click one to scroll to its source
   card and highlight it. A citation to a source that does not exist is struck
   through in red.
@@ -145,7 +166,8 @@ passages. `GET /api/config` reports `stream_answers` (`STREAM_ANSWERS`, default
   behind an "Open ... in full" panel under each source.
 - Bare `http(s)` URLs in a passage or a document are clickable. Only those two
   schemes are linked, so a passage cannot hand the reader a `javascript:` target.
-- A verification badge with its explanation, invalid citations and uncited claims,
+- A verification badge (verified, partly verified or issues found) with its
+  explanation, invalid citations and uncited claims,
   and, when the NLI check is on, the share of cited sentences entailed by their
   passage with the ones that are not (the badge stays the lexical verdict).
 - A refusal panel with the best score against the threshold and the closest passages.

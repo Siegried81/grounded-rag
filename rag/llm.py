@@ -56,6 +56,21 @@ def _messages(prompt: str, system: str | None) -> list[dict]:
     return msgs
 
 
+# finish_reason values that mean the text is not the model's complete answer:
+# cut at the token limit, or withheld by a provider's content filter.
+_INCOMPLETE_FINISH = ("length", "content_filter")
+
+
+def _check_finish(reason: str | None) -> None:
+    """Raise when a provider says its reply was cut short or filtered.
+
+    A truncated answer would otherwise be accepted, verified as if whole and
+    cached; raising makes `complete` try the next provider, like any failure.
+    """
+    if reason in _INCOMPLETE_FINISH:
+        raise ValueError(f"incomplete reply (finish_reason={reason})")
+
+
 def _openai_style(url: str, key: str, model: str, prompt: str, system: str | None) -> str:
     """Call an OpenAI-compatible chat endpoint (Groq, OpenRouter, Hugging Face, Azure) and return the text.
 
@@ -68,7 +83,9 @@ def _openai_style(url: str, key: str, model: str, prompt: str, system: str | Non
         timeout=TIMEOUT_S,
     )
     resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"]
+    choice = resp.json()["choices"][0]
+    _check_finish(choice.get("finish_reason"))
+    return choice["message"]["content"]
 
 
 def _utf8_lines(resp) -> Iterator[str]:
@@ -115,6 +132,7 @@ def _openai_style_stream(url: str, key: str, model: str, prompt: str,
             text = (choices[0].get("delta") or {}).get("content")
             if text:
                 yield text
+            _check_finish(choices[0].get("finish_reason"))
 
     return deltas()
 
@@ -218,13 +236,20 @@ def _azure_openai(prompt: str, system: str | None, call=_openai_style):
 
 
 def _ollama(prompt: str, system: str | None) -> str:
-    """Call the local Ollama chat endpoint (non-streaming) and return the reply text."""
+    """Call the local Ollama chat endpoint (non-streaming) and return the reply text.
+
+    `think` is off: a thinking model (gemma4) otherwise reasons out of sight
+    before it answers, which took 155 s on one eval question and ran past
+    `TIMEOUT_S` on others. Models without thinking ignore the flag.
+    """
     resp = requests.post(
         f"{config.OLLAMA_URL}/api/chat",
         json={
             "model": config.OLLAMA_LLM_MODEL,
             "messages": _messages(prompt, system),
             "stream": False,
+            "think": False,
+            "options": {"temperature": 0},
         },
         timeout=TIMEOUT_S,
     )
@@ -246,6 +271,8 @@ def _ollama_stream(prompt: str, system: str | None) -> Iterator[str]:
             "model": config.OLLAMA_LLM_MODEL,
             "messages": _messages(prompt, system),
             "stream": True,
+            "think": False,
+            "options": {"temperature": 0},
         },
         timeout=TIMEOUT_S,
         stream=True,
@@ -290,6 +317,11 @@ def complete(prompt: str, *, system: str | None = None, order: list[str] | None 
     Providers are tried in priority order (de-duplicated); those missing an API key
     are skipped rather than treated as errors, and the final error lists why each
     one did not produce text.
+
+    A reply is cached only when no earlier provider in the order was tried and
+    failed: the cache key names the whole order, so a fallback's answer stored
+    under it would be served again after the primary provider recovers. A
+    provider skipped for lacking a key was never tried and does not count.
     """
     names = list(dict.fromkeys(order if order is not None else config.LLM_FALLBACK_ORDER))
     cache_path = _cache_path(names, prompt, system)
@@ -299,6 +331,7 @@ def complete(prompt: str, *, system: str | None = None, order: list[str] | None 
         return cached[0]
     table = _provider_table()
     reasons: list[str] = []
+    degraded = False  # an earlier provider was tried and failed
     for name in names:
         if name not in table:
             reasons.append(f"{name}: unknown provider")
@@ -311,13 +344,16 @@ def complete(prompt: str, *, system: str | None = None, order: list[str] | None 
             text = fn(prompt, system)
         except Exception as exc:  # any failure -> try the next provider
             reasons.append(f"{name}: {exc}")
+            degraded = True
             continue
         if not isinstance(text, str) or not text.strip():
             # gpt-oss sometimes returns null or "" content. That is a failed
             # attempt, not an answer: try the next provider and never cache it.
             reasons.append(f"{name}: empty reply")
+            degraded = True
             continue
-        _cache_put(cache_path, text, name)
+        if not degraded:
+            _cache_put(cache_path, text, name)
         _last.provider = name
         return text
     raise LLMError("All LLM providers failed: " + "; ".join(reasons or ["none configured"]))
@@ -345,7 +381,8 @@ def stream(prompt: str, *, system: str | None = None,
     Fallback only happens while nothing has been yielded: once a provider has
     sent text, the reader has seen it, so a failure after that point raises
     LLMError instead of silently continuing with another model's answer. An
-    empty reply falls through to the next provider, as in `complete`.
+    empty reply falls through to the next provider, as in `complete`, and a reply
+    that follows a failed provider is not cached, for the same reason.
     """
     names = list(dict.fromkeys(order if order is not None else config.LLM_FALLBACK_ORDER))
     cache_path = _cache_path(names, prompt, system)
@@ -357,6 +394,7 @@ def stream(prompt: str, *, system: str | None = None,
     keys = {name: key for name, (_, key) in _provider_table().items()}
     openers = _stream_table()
     reasons: list[str] = []
+    degraded = False  # an earlier provider was tried and failed
     for name in names:
         if name not in openers:
             reasons.append(f"{name}: unknown provider")
@@ -373,12 +411,15 @@ def stream(prompt: str, *, system: str | None = None,
             if any(p.strip() for p in parts):
                 raise LLMError(f"{name}: stream interrupted: {exc}") from exc
             reasons.append(f"{name}: {exc}")
+            degraded = True
             continue
         text = "".join(parts)
         if not text.strip():
             reasons.append(f"{name}: empty reply")
+            degraded = True
             continue
-        _cache_put(cache_path, text, name)
+        if not degraded:
+            _cache_put(cache_path, text, name)
         _last.provider = name
         return
     raise LLMError("All LLM providers failed: " + "; ".join(reasons or ["none configured"]))

@@ -3,6 +3,7 @@ import { useT } from "../i18n.js";
 
 export default function EmptyState({ examples, onPick, disabled }) {
   const { t } = useT();
+  const note = t("examplesNote");
   return (
     <div className="empty">
       <div className="empty-card">
@@ -12,6 +13,7 @@ export default function EmptyState({ examples, onPick, disabled }) {
       {examples.length > 0 && (
         <>
           <h3 className="examples-title">{t("tryThese")}</h3>
+          {note && <p className="caption">{note}</p>}
           <div className="examples">
             {examples.map((q) => (
               <button key={q} type="button" className="example" onClick={() => onPick(q)} disabled={disabled}>

@@ -22,7 +22,8 @@ logs/
 _build/
 *.txt
 # red-teaming.docx is a private working document (excluded from git locally).
-*.docx
+# `**/` because a pattern without it only matches at the root of the context.
+**/*.docx
 # Named one by one: an exception with a wildcard makes the builder walk every
 # excluded folder to look for a match, including ones it is not allowed to open.
 !requirements.txt

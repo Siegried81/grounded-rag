@@ -109,22 +109,15 @@ def load_stats(corpus: str) -> dict:
 
 def llm_model_name() -> str:
     """Model name for the configured generation provider (never a key)."""
-    return {
-        "groq": config.GROQ_MODEL,
-        "openrouter": config.OPENROUTER_MODEL,
-        "ollama": config.OLLAMA_LLM_MODEL,
-    }.get(config.LLM_PROVIDER, "unknown")
+    return ui.llm_model_name()
 
 
 def llm_key_configured() -> bool:
-    """False when the primary hosted provider has no key (Ollama needs none).
+    """False when the primary provider lacks its key or settings (Ollama needs none).
 
     Only this boolean leaves the server; key values are never serialised.
     """
-    return not (
-        (config.LLM_PROVIDER == "groq" and not config.GROQ_API_KEYS)
-        or (config.LLM_PROVIDER == "openrouter" and not config.OPENROUTER_API_KEY)
-    )
+    return not ui.llm_key_missing()
 
 
 def _require_corpus(corpus: str) -> None:
@@ -249,6 +242,7 @@ def get_corpora(ui_lang: UiLang = Query(default="en")) -> dict:
         }
         items.append({
             "name": name,
+            "label": ui.corpus_label(name),
             "documents": stats["documents"],
             "chunks": stats["chunks"],
             "pages": stats["pages"],
@@ -345,6 +339,8 @@ def _retrieve_step(req: AskRequest):
         "language": language,
         "settings": {"mode": mode, "top_k": top_k, "use_mmr": use_mmr},
         "answer": None,
+        "provider": None,
+        "leak_blocked": False,
         "refused": False,
         "refusal": None,
         "sources": [],
@@ -367,8 +363,8 @@ def _retrieve_step(req: AskRequest):
         out["latency"]["retrieval_s"] = round(time.perf_counter() - t0, 3)
         out["error"] = {
             "kind": "embedding",
-            "message": "The question could not be embedded, so no passages were retrieved.",
-            "hint": ui.embed_error_hint(config.EMBED_PROVIDER),
+            "message": "Retrieval failed, so no passages were found.",
+            "hint": ui.retrieval_error_hint(config.EMBED_PROVIDER, config.VECTOR_INDEX),
         }
         return out, None, language
     out["latency"]["retrieval_s"] = round(time.perf_counter() - t0, 3)
@@ -403,19 +399,35 @@ def _llm_failed(out: dict, req: AskRequest, retrieved, exc: Exception, elapsed: 
     return out
 
 
-def _answered(out: dict, req: AskRequest, retrieved, text: str, elapsed: float) -> dict:
+def _answered(out: dict, req: AskRequest, retrieved, answer, elapsed: float) -> dict:
     """Fill `out` with a finished answer, its sources and its verification report.
 
     Verification is offline code, so the callers run this outside their
     provider-failure handling: a failure here is a bug to surface, not a
     provider outage to explain with an API-key hint.
+
+    `provider` names the model that wrote the text, which fallback can make
+    differ from the configured one. When the output check replaced the model's
+    text with the refusal (`leak_blocked`), there is nothing to verify and no
+    passage was used, so the response carries the flag and no verification:
+    a "verified" badge on a withheld answer would be false.
     """
+    text = answer.text
     out["latency"]["answer_s"] = round(elapsed, 3)
+    out["provider"] = answer.provider
+    if answer.leak_blocked:
+        out["leak_blocked"] = True
+        out["answer"] = text
+        out["sources"] = _sources(retrieved, req.question, [])
+        return out
     report = verify_answer(text, retrieved, min_grounding=config.VERIFY_MIN_GROUNDING)
     out["answer"] = text
     out["sources"] = _sources(retrieved, req.question, extract_citations(text))
     out["verification"] = {
         "ok": report.ok,
+        "strict_ok": report.strict_ok,
+        # The badge both UIs show, decided once here: verified, partial or issues.
+        "status": ui.verification_status(report.ok, report.strict_ok),
         "grounding_score": round(report.grounding_score, 4),
         "min_grounding": config.VERIFY_MIN_GROUNDING,
         "valid_citations": report.valid_citations,
@@ -428,6 +440,7 @@ def _answered(out: dict, req: AskRequest, retrieved, text: str, elapsed: float) 
         "explanation": ui.explain_grounding(
             report.grounding_score, config.VERIFY_MIN_GROUNDING, report.ok, lang=req.ui_lang,
             unsupported_numbers=report.unsupported_numbers,
+            uncited=len(report.uncited_sentences), negated=len(report.negation_mismatches),
         ),
         # null unless NLI_CHECK is on; reported beside `ok`, never changing it.
         "nli": nli_summary(text, retrieved),
@@ -453,7 +466,7 @@ def ask(req: AskRequest) -> dict:
         answer = answer_question(req.question, retrieved, language=language)
     except Exception as exc:  # LLMError or any provider failure: still show the passages
         return _llm_failed(out, req, retrieved, exc, time.perf_counter() - t1)
-    return _answered(out, req, retrieved, answer.text, time.perf_counter() - t1)
+    return _answered(out, req, retrieved, answer, time.perf_counter() - t1)
 
 
 def _sse(event: str, data) -> str:
@@ -496,7 +509,7 @@ def ask_stream(req: AskRequest) -> StreamingResponse:
         except Exception as exc:  # LLMError or any provider failure: still show the passages
             yield _sse("done", _llm_failed(out, req, retrieved, exc, time.perf_counter() - t1))
             return
-        yield _sse("done", _answered(out, req, retrieved, answer.text, time.perf_counter() - t1))
+        yield _sse("done", _answered(out, req, retrieved, answer, time.perf_counter() - t1))
 
     # no-cache and X-Accel-Buffering stop a reverse proxy from holding the
     # events back until the response is complete, which would undo the stream.

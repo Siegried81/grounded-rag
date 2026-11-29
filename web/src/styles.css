@@ -307,10 +307,12 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 .verify { border-radius: 10px; padding: 10px 12px; border: 1px solid; }
 .verify.ok { background: var(--ok-soft); border-color: var(--ok); }
 .verify.bad { background: var(--warn-soft); border-color: var(--warn); }
+.verify.partial { background: var(--surface-2); border-color: var(--muted); }
 .verify-head { display: flex; gap: 10px; align-items: center; font-size: 0.9rem; }
 .verify-badge { font-weight: 700; font-size: 0.78rem; padding: 1px 9px; border-radius: 999px; color: #fff; }
 .verify.ok .verify-badge { background: var(--ok); }
 .verify.bad .verify-badge { background: var(--warn); }
+.verify.partial .verify-badge { background: var(--muted); }
 /* The dark-mode green/amber are light tints: white on them fails contrast. */
 @media (prefers-color-scheme: dark) {
   .verify-badge { color: var(--on-accent); }

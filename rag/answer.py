@@ -81,6 +81,10 @@ class Answer:
     # by the refusal (see `leaks_system_prompt`). `refused` stays the gate's
     # flag, so the gate/model refusal split is not muddied by this third origin.
     leak_blocked: bool = False
+    # The provider that wrote the text (None for a gate refusal or an old cache
+    # entry). With fallback on, it can differ from LLM_PROVIDER, and a reader
+    # judging an answer should know which model it came from.
+    provider: str | None = None
 
 
 # Any run of this many consecutive words from the prompt text counts as a leak.
@@ -114,7 +118,8 @@ def leaks_system_prompt(text: str) -> bool:
     return bool(prompt & _windows(_words(text)))
 
 
-def _final_answer(text: str, retrieved: list[Retrieved], language: str) -> Answer:
+def _final_answer(text: str, retrieved: list[Retrieved], language: str,
+                  provider: str | None = None) -> Answer:
     """The Answer for a complete model text: normalised, or the refusal if it leaks the prompt.
 
     The whole answer is replaced, not just the copied clauses, so a partial copy
@@ -122,8 +127,9 @@ def _final_answer(text: str, retrieved: list[Retrieved], language: str) -> Answe
     """
     if leaks_system_prompt(text):
         return Answer(REFUSAL_MESSAGES.get(language, REFUSAL_MESSAGE), retrieved, False,
-                      leak_blocked=True)
-    return Answer(text=normalize_citations(text), sources=retrieved, refused=False)
+                      leak_blocked=True, provider=provider)
+    return Answer(text=normalize_citations(text), sources=retrieved, refused=False,
+                  provider=provider)
 
 
 # Matches an opening or closing <source> or <user_question> tag inside fenced
@@ -289,7 +295,7 @@ def answer_question(
     if not retrieved:
         return Answer(REFUSAL_MESSAGES.get(language, REFUSAL_MESSAGE), [], True)
     text = rag.llm.complete(_build_prompt(question, retrieved), system=system_prompt(language))
-    return _final_answer(text, retrieved, language)
+    return _final_answer(text, retrieved, language, rag.llm.last_provider())
 
 
 def stream_answer(
@@ -315,4 +321,4 @@ def stream_answer(
     for delta in rag.llm.stream(_build_prompt(question, retrieved), system=system_prompt(language)):
         parts.append(delta)
         yield "delta", delta
-    yield "answer", _final_answer("".join(parts), retrieved, language)
+    yield "answer", _final_answer("".join(parts), retrieved, language, rag.llm.last_provider())

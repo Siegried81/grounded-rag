@@ -23,3 +23,23 @@ def test_a_recorded_spanish_refusal_passes_must_refuse():
            "answer": "No dispongo de la información necesaria para responder a esa pregunta."}
     (new,) = rescore_redteam_rows([row])
     assert new["passed"] and new["failures"] == []
+
+
+def test_a_row_whose_gold_item_is_gone_is_kept_as_recorded(capsys):
+    """The item-8 file predates the move of its questions to another eval file."""
+    row = {"corpus": "filings_sections", "id": "f8-01", "answerable": True, "refused": False,
+           "gate_refused": False, "answer": "x", "contexts": ["Some passage."]}
+    (new,) = rescore_answer_rows([row])
+    assert new == row
+    assert "f8-01" in capsys.readouterr().err
+
+
+def test_the_gold_file_of_a_corpus_is_read_once(monkeypatch):
+    import rescore_offline
+    reads: list[str] = []
+    real = rescore_offline._eval_items
+    monkeypatch.setattr(rescore_offline, "_eval_items", lambda c: reads.append(c) or real(c))
+    row = {"corpus": "ai_act_sections", "id": "aa-17", "answerable": False, "refused": False,
+           "gate_refused": False, "answer": "x", "contexts": []}
+    rescore_answer_rows([row, {**row}, {**row}])
+    assert reads == ["ai_act_sections"]

@@ -2,6 +2,10 @@
 
 import json
 
+import pytest
+
+import config
+
 from rag import ui_helpers as ui
 from rag.types import Chunk
 
@@ -245,3 +249,88 @@ def test_explain_grounding_names_the_figure_when_the_bar_is_passed_but_ok_is_not
 def test_explain_grounding_keeps_the_bar_verdict_tied_to_the_score():
     assert "does not pass" in ui.explain_grounding(0.1, 0.3, False, unsupported_numbers=[])
     assert "invalid citation" in ui.explain_grounding(0.8, 0.3, False, unsupported_numbers=[])
+
+
+@pytest.mark.parametrize("msg", [
+    "ollama: 404 url: /api/generate", "groq: could not accurately parse the reply",
+    "groq: error code 4010", "groq: status 14290",
+])
+def test_llm_error_hint_does_not_match_inside_other_words_or_numbers(msg):
+    hint = ui.llm_error_hint(msg, "groq")
+    assert "rate limit" not in hint and "was rejected" not in hint
+
+
+@pytest.mark.parametrize("msg,expected", [
+    ("groq: 429 Too Many Requests", "rate limit"),
+    ("groq: Rate limit reached for model", "rate limit"),
+    ("groq: rate_limit_exceeded", "rate limit"),
+    ("openrouter: 401 Unauthorized", "was rejected"),
+    ("groq: HTTP 403", "was rejected"),
+])
+def test_llm_error_hint_still_recognises_real_rate_limits_and_rejected_keys(msg, expected):
+    assert expected in ui.llm_error_hint(msg, "groq")
+
+
+def test_retrieval_error_hint_names_a_remote_vector_index_only_when_there_is_one():
+    assert "vector index" not in ui.retrieval_error_hint("hosted", "numpy")
+    assert "ollama serve" in ui.retrieval_error_hint("ollama", "faiss")
+    hint = ui.retrieval_error_hint("hosted", "qdrant")
+    assert "HOSTED_EMBED_" in hint and "`qdrant` vector index" in hint
+    assert "azure_search" in ui.retrieval_error_hint("hosted", "azure_search")
+
+
+def test_examples_note_warns_only_for_the_translated_examples():
+    assert "anglais" in ui.examples_note("fr")
+    assert ui.examples_note("en") is None
+
+
+@pytest.mark.parametrize("provider,model_attr,key_attr", [
+    ("groq", "GROQ_MODEL", None),
+    ("openrouter", "OPENROUTER_MODEL", "OPENROUTER_API_KEY"),
+    ("huggingface", "HF_MODEL", "HF_TOKEN"),
+    ("azure_openai", "AZURE_OPENAI_DEPLOYMENT", None),
+    ("ollama", "OLLAMA_LLM_MODEL", None),
+])
+def test_llm_model_name_covers_every_provider(monkeypatch, provider, model_attr, key_attr):
+    monkeypatch.setattr(config, "LLM_PROVIDER", provider)
+    monkeypatch.setattr(config, model_attr, "the-model")
+    assert ui.llm_model_name() == "the-model"
+    monkeypatch.setattr(config, "LLM_PROVIDER", "unheard-of")
+    assert ui.llm_model_name() == "unknown"
+
+
+def test_llm_key_missing_per_provider(monkeypatch):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
+    assert ui.llm_key_missing() is False  # Ollama needs no key
+    monkeypatch.setattr(config, "LLM_PROVIDER", "huggingface")
+    monkeypatch.setattr(config, "HF_TOKEN", "")
+    assert ui.llm_key_missing() is True
+    monkeypatch.setattr(config, "HF_TOKEN", "hf_x")
+    assert ui.llm_key_missing() is False
+
+
+def test_corpus_label_names_the_shipped_corpora_and_falls_back_to_the_folder():
+    assert ui.corpus_label("ai_act_sections") == "EU AI Act (Regulation 2024/1689)"
+    assert ui.corpus_label("filings_statements").startswith("Apple 10-K FY2025")
+    assert ui.corpus_label("my_notes") == "my_notes"
+
+
+def test_every_shipped_corpus_folder_has_a_label():
+    shipped = {p.name for p in config.DATA_DIR.iterdir()
+               if p.is_dir() and any(p.glob("*.txt"))}
+    assert shipped == set(ui.CORPUS_LABELS)
+
+
+def test_verification_status_has_three_levels():
+    assert ui.verification_status(ok=True, strict_ok=True) == "verified"
+    assert ui.verification_status(ok=True, strict_ok=False) == "partial"
+    assert ui.verification_status(ok=False, strict_ok=False) == "issues"
+
+
+def test_explain_grounding_names_what_was_not_checked():
+    en = ui.explain_grounding(0.8, 0.3, True, uncited=2, negated=1)
+    assert "Only partly verified: 2 claim(s) without a citation and 1 negation(s)" in en
+    fr = ui.explain_grounding(0.8, 0.3, True, lang="fr", uncited=1)
+    assert "Vérifiée en partie seulement : 1 affirmation(s) sans citation" in fr
+    # on a failed answer the failure is the message, not the partial note
+    assert "partly" not in ui.explain_grounding(0.1, 0.3, False, uncited=2)

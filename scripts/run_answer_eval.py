@@ -178,6 +178,9 @@ def evaluate_item(item: dict, corpus: str, store, bm25, embedder, k: int, mode: 
     row = {**base, **score_answer(item, answer.text, answer.refused, answer.sources,
                                   min_grounding=config.VERIFY_MIN_GROUNDING)}
     row["answer"] = answer.text
+    # The output check can swap a leaking answer for the refusal text, which the
+    # scorer reads as a model refusal; the flag keeps that origin visible.
+    row["leak_blocked"] = answer.leak_blocked
     # The passages the answer saw, verbatim, so a later scorer (scripts/
     # run_ragas_eval.py) judges the exact context instead of re-running retrieval.
     row["contexts"] = [r.chunk.text for r in answer.sources]

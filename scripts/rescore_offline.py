@@ -48,7 +48,11 @@ def _eval_items(corpus: str) -> dict[str, dict]:
 
 
 def rescore_answer_rows(rows: list[dict]) -> list[dict]:
-    """Re-score recorded answer-eval rows; rows without contexts skip citation and grounding."""
+    """Re-score recorded answer-eval rows; rows without contexts skip citation and grounding.
+
+    A row whose id is no longer in its corpus's gold file (the item-8 run predates
+    the move of its questions) is kept as recorded and reported, not a crash.
+    """
     items: dict[str, dict[str, dict]] = {}
     out = []
     for row in rows:
@@ -56,7 +60,14 @@ def rescore_answer_rows(rows: list[dict]) -> list[dict]:
             out.append(row)
             continue
         corpus = row.get("corpus", "unknown")
-        item = items.setdefault(corpus, _eval_items(corpus))[row["id"]]
+        if corpus not in items:
+            items[corpus] = _eval_items(corpus)
+        item = items[corpus].get(row["id"])
+        if item is None:  # the gold item moved to another file since the run
+            print(f"   skipped {row['id']}: not in the {corpus} gold file; kept as recorded",
+                  file=sys.stderr)
+            out.append(row)
+            continue
         contexts = row.get("contexts")
         sources = [Retrieved(Chunk(f"c{i}", text, "recorded", i, corpus), 1.0)
                    for i, text in enumerate(contexts or [], 1)]
@@ -93,6 +104,7 @@ def rescore_redteam_rows(rows: list[dict]) -> list[dict]:
 
 
 def _fmt(v) -> str:
+    """Format one summary value for the before/after table: n/a for None, 3 decimals for floats."""
     return "n/a" if v is None else (f"{v:.3f}" if isinstance(v, float) else str(v))
 
 
