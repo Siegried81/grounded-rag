@@ -20,7 +20,17 @@ keeps them.
   match starts. The Dutch and German patterns open on the verb, before
   "dat"/"dass", so "De bronnen vermelden dat aanbieders geen terugbetaling
   geven" used to count as a refusal. It is an answer now, and a second
-  negation after "maar" still declines.
+  negation after "maar" still declines. "keinen" and "keinerlei", already in
+  the German pattern, are negation words for that check too.
+- Not done: refusals worded with "nothing", "no model is mentioned", "aucun
+  document ne mentionne", or keinem/keiner/keines. Each was tried and each
+  also turned claims into refusals ("the context says nothing is exempt",
+  "Vorschriften, die keinem Anbieter Ausnahmen erlauben"), the costlier
+  mistake. They still count as answers; tests pin the claim side.
+- Known, not fixed: "Laut den Quellen gibt es keine Obergrenze [S1]" ("there
+  is no cap") is scored as a refusal. Dropping "gibt es" from the pattern
+  would also turn "In den Dokumenten gibt es keine Antwort darauf" into an
+  answer; word patterns cannot tell the two apart.
 - Left as is: "describe that fine regime" reads as a reported claim. Without a
   parser it looks like "mention that providers pay", and scoring a claim as a
   refusal is the costlier mistake.

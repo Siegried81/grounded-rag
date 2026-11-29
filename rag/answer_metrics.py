@@ -256,7 +256,7 @@ _CITATION_RE = re.compile(r"\[S\d+\]")
 # Negations that open a noun phrase ("no laws", "geen wet", "keine Regel"): the
 # clause then has a subject of its own instead of the sources.
 _NEGATIVE_DETERMINERS = frozenset({"no", "geen", "kein", "keine", "keinen", "keinerlei"})
-_NEGATION_RE = re.compile(r"\b(?:not|no|never|cannot|can t|pas|geen|niet|niets|nicht|kein|keine)\b")
+_NEGATION_RE = re.compile(r"\b(?:not|no|never|cannot|can t|pas|geen|niet|niets|nicht|kein|keine|keinen|keinerlei)\b")
 # A refusal followed by a contrast ("I don't know, but the fine is ...") goes on to
 # claim something, so it is not a pure refusal.
 _CONTRAST_RE = re.compile(
