@@ -43,3 +43,15 @@ def test_the_gold_file_of_a_corpus_is_read_once(monkeypatch):
            "gate_refused": False, "answer": "x", "contexts": []}
     rescore_answer_rows([row, {**row}, {**row}])
     assert reads == ["ai_act_sections"]
+
+
+def test_a_recorded_cited_refusal_count_is_not_reset_to_zero(capsys):
+    """A run that already carries `cited_refusal` must show the same count before and after."""
+    import rescore_offline
+    row = {"corpus": "ai_act_sections", "id": "aa-17", "answerable": False, "refused": True,
+           "gate_refused": False, "cited_refusal": True,
+           "answer": "The sources do not mention it [S1].", "contexts": ["Some passage."]}
+    after = rescore_answer_rows([row])
+    rescore_offline.print_answer_comparison([row], after)
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if "n_cited_refused" in ln)
+    assert line.split()[1:] == ["1", "->", "1"]

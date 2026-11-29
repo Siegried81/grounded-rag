@@ -114,7 +114,6 @@ def print_answer_comparison(before: list[dict], after: list[dict]) -> None:
     for name in [*corpora, *(["all"] if len(corpora) > 1 else [])]:
         pick = (lambda rs: rs) if name == "all" else (lambda rs: [r for r in rs if r.get("corpus") == name])
         b, a = summarize(pick(before)), summarize(pick(after))
-        b["n_cited_refused"] = 0  # the recorded run had no such notion
         print(f"-- {name}")
         for key in ANSWER_METRICS:
             mark = "  <-" if _fmt(b[key]) != _fmt(a[key]) else ""

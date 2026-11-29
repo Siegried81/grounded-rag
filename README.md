@@ -184,7 +184,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
 ```
 
-818 passing and 1 skipped without `faiss-cpu` (819 passing with it), all offline
+822 passing and 1 skipped without `faiss-cpu` (823 passing with it), all offline
 (fake embedder, every HTTP call mocked). `ruff check` runs in CI too.
 
 ## Evaluations

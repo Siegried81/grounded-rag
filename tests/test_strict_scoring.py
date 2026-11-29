@@ -163,6 +163,10 @@ def test_content_in_dutch_spanish_german_is_not_a_refusal(text):
     "The sources do not mention it [S1], and the fine is 35 million [S1].",
     "No hay información; las multas llegan al 7 % [S1].",
     "keine Informationen [S1] Die Strafe beträgt 35 Mio. [S2]",
+    # a negative fact after the contrast is still a claim
+    "I do not know, but no fine applies [S1].",
+    # a claim reported with "that" answers the question
+    "I do not know. The sources mention that military systems are exempt [S1].",
 ])
 def test_a_claim_after_a_clause_break_is_an_answer(answer):
     assert not is_refusal(answer)
@@ -172,6 +176,7 @@ def test_a_claim_after_a_clause_break_is_an_answer(answer):
     "The sources do not mention the fine [S1].",
     "I do not know; the sources do not say [S1].",
     "I don't know [S1]. The sources describe the general fine regime [S2].",
+    "I do not know, but the sources do not name any model [S1].",
     # gemma4:12b, aa-17: the ", and" closes a list, it does not start a claim.
     "I do not know which specific general-purpose AI models the Commission has "
     "designated as presenting a systemic risk, as the provided sources only describe "

@@ -185,7 +185,7 @@ _STRONG_REFUSAL_RE = re.compile(
 # so "the AI Act does not mention spam filters" style content is not misread.
 _WEAK_REFUSAL_RE = re.compile(
     r"\b(?:do not|does not|don t|doesn t)\s+(?:contain|mention|provide|include|specify|"
-    r"say|state|address|cover)\b|"
+    r"say|state|address|cover|name|list|identify|give)\b|"
     r"\bne\s+(?:contiennent|contient|mentionnent|mentionne|precisent|precise|"
     r"fournissent|fournit|indiquent|indique|donnent|donne|permettent|permet|"
     r"abordent|aborde)\s+pas\b|\binsuffisant|"
@@ -228,6 +228,29 @@ _DESCRIBES_RE = re.compile(
     r"menciona|se refieren a|se refiere a|contienen|contiene|"
     r"enthalten|beschreiben|behandeln|befassen sich|gehen auf|handeln von|handelt von|"
     r"erwahnen|betreffen|beziehen sich|sprechen uber|geht es um|geht um)\b"
+)
+# Verbs that say what a text does or does not report. A negation followed by one
+# of them declines ("do not name any model"); a negation without one states a
+# fact ("no fine applies").
+_REPORTING_VERB_RE = re.compile(
+    r"\b(?:name|names|mention|mentions|specify|specifies|say|says|state|states|give|gives|"
+    r"list|lists|provide|provides|contain|contains|include|includes|identify|identifies|"
+    r"indicate|indicates|cover|covers|address|addresses|disclose|discloses|detail|details|"
+    r"describe|describes|"
+    r"nomment|nomme|mentionnent|mentionne|precisent|precise|donnent|donne|indiquent|indique|"
+    r"noemen|noemt|vermelden|vermeldt|geven|geeft|"
+    r"nennen|nennt|erwahnen|erwahnt|angeben|gibt|"
+    r"mencionan|menciona|nombran|nombra|especifican|especifica|indican|indica)\b"
+)
+# "The sources mention THAT X is exempt" reports a claim; "the sources describe
+# the fine regime" only says what they cover.
+_ATTRIBUTED_CLAIM_RE = re.compile(
+    r"\b(?:contain|contains|mention|mentions|describe|describes|discuss|discusses|"
+    r"cover|covers|address|addresses|state|states|say|says|indicate|indicates|"
+    r"mentionnent|mentionne|indiquent|indique|precisent|precise|"
+    r"vermelden|vermeldt|beschrijven|beschrijft|"
+    r"erwahnen|erwahnt|beschreiben|"
+    r"mencionan|menciona|indican|indica)\s+(?:only\s+)?(?:that|que|qu|dat|dass)\b"
 )
 _CITATION_RE = re.compile(r"\[S\d+\]")
 _NEGATION_RE = re.compile(r"\b(?:not|no|never|cannot|can t|pas|geen|niet|niets|nicht|kein|keine)\b")
@@ -404,7 +427,10 @@ def _continues_declining(tail: str) -> bool:
         return False
     if _sentence_is_refusal(norm) or _sentence_only_describes_sources(norm):
         return True
-    return bool(_NEGATION_RE.search(" ".join(norm.split()[:3])))
+    # The negation must be about what the sources say ("do not name any model"),
+    # not a fact of its own: "but no fine applies" claims something.
+    head = " ".join(norm.split()[:3])
+    return bool(_NEGATION_RE.search(head) and _REPORTING_VERB_RE.search(" ".join(norm.split()[:5])))
 
 
 # Where one sentence turns into a second statement without a full stop: a
@@ -455,10 +481,11 @@ def _sentence_only_describes_sources(sentence: str) -> bool:
 
     It must name the sources and use a describing verb, and carry no digit once
     the [S#] markers are removed: a figure is an answer, so "the sources say the
-    fine is 35 million" never qualifies.
+    fine is 35 million" never qualifies. Nor does a claim reported with "that":
+    "the sources mention that military systems are exempt" answers the question.
     """
     norm = normalize_text(_CITATION_RE.sub(" ", sentence))
-    if re.search(r"\d", norm):
+    if re.search(r"\d", norm) or _ATTRIBUTED_CLAIM_RE.search(norm):
         return False
     return bool(_SOURCE_WORD_RE.search(norm) and _DESCRIBES_RE.search(norm))
 
