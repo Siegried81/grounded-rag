@@ -167,6 +167,14 @@ def test_content_in_dutch_spanish_german_is_not_a_refusal(text):
     "I do not know, but no fine applies [S1].",
     # a claim reported with "that" answers the question
     "I do not know. The sources mention that military systems are exempt [S1].",
+    # a negation inside the reported claim is the claim's, not the sources'
+    "The sources mention that providers do not give refunds [S1].",
+    # "no laws" is a subject of its own, so the continuation states a fact
+    "I do not know, but no laws cover military systems [S1].",
+    # "that" is read as a claim clause even when it could be a demonstrative:
+    # without a parser, "describe that fine regime" and "mention that providers
+    # pay" look alike, and calling a claim a refusal is the costlier mistake.
+    "I do not know. The sources describe that fine regime [S1].",
 ])
 def test_a_claim_after_a_clause_break_is_an_answer(answer):
     assert not is_refusal(answer)
@@ -177,6 +185,16 @@ def test_a_claim_after_a_clause_break_is_an_answer(answer):
     "I do not know; the sources do not say [S1].",
     "I don't know [S1]. The sources describe the general fine regime [S2].",
     "I do not know, but the sources do not name any model [S1].",
+    "I do not know, but do not name any model [S1].",
+    # Spanish "no" negates the verb here, it does not open a subject
+    "No lo sé, pero no mencionan ningún modelo [S1].",
+    "The sources do not give an answer [S1].",
+    "The sources do not contain the answer, but do not discuss individual models [S1].",
+    # aa-19 in eval/results/answer_eval_results.jsonl: after "but", the negation
+    # is the sources' own, not part of the claim reported with "describe that".
+    "I do not know. The provided sources describe that high-risk AI systems must "
+    "achieve an appropriate level of accuracy, but they do not specify any minimum "
+    "accuracy percentage required for compliance. [S1][S2][S4]",
     # gemma4:12b, aa-17: the ", and" closes a list, it does not start a claim.
     "I do not know which specific general-purpose AI models the Commission has "
     "designated as presenting a systemic risk, as the provided sources only describe "

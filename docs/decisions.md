@@ -5,6 +5,21 @@ numbers. A later change to the same thing goes into the same entry, with its
 date. Entries that no longer explain a number or a default are removed; git
 keeps them.
 
+## 2026-11-29: Three edge cases of the cited-refusal rule
+
+- A negation inside a claim the sources report is the claim's: "The sources
+  mention that providers do not give refunds [S1]." is an answer, not a
+  refusal. A contrast word closes the reported clause, so "... describe that X,
+  but they do not specify Y" still declines (aa-19).
+- After a contrast, a leading "no" (geen, kein) opens a subject of its own:
+  "but no laws cover military systems" states a fact. "but do not name any
+  model" still declines, and "discuss" now counts as a reporting verb there.
+- Left as is: "describe that fine regime" reads as a reported claim. Without a
+  parser it looks like "mention that providers pay", and scoring a claim as a
+  refusal is the costlier mistake.
+- Re-scoring every file in `eval/results/` with `scripts/rescore_offline.py`
+  gives the same figures before and after: no published number changes.
+
 ## 2026-11-29: Three verification badges, and readable corpus names
 
 - **What:** the badge has three levels, decided in
