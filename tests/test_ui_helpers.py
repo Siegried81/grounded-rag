@@ -135,7 +135,7 @@ def test_example_questions_short_or_missing_file(tmp_path):
 
 
 def test_example_questions_shipped_eval_files_load():
-    """One eval file per indexed corpus, each offering four usable examples.
+    """One eval file per indexed corpus, each offering six usable examples.
 
     The single-document `ai_act` corpus is gone: it held the same text as
     `ai_act_sections`, so the UI now picks examples from these two only.
@@ -146,7 +146,7 @@ def test_example_questions_shipped_eval_files_load():
     assert corpora == ["ai_act_sections", "filings", "filings_sections", "filings_statements"]
     for name in ("ai_act_sections", "filings_sections", "filings_statements"):
         qs = ui.example_questions(ROOT / "eval" / f"{name}_eval.jsonl")
-        assert len(qs) == 4 and all(isinstance(q, str) and q for q in qs)
+        assert len(qs) == ui.N_EXAMPLES and all(isinstance(q, str) and q for q in qs)
 
 
 def test_detect_language():
