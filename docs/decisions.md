@@ -14,6 +14,13 @@ keeps them.
 - After a contrast, a leading "no" (geen, kein) opens a subject of its own:
   "but no laws cover military systems" states a fact. "but do not name any
   model" still declines, and "discuss" now counts as a reporting verb there.
+  So does Spanish "no" before a verb, with or without "se" ("pero no se
+  menciona ningún modelo").
+- The reported-claim check looks at the negation words, not at where the
+  match starts. The Dutch and German patterns open on the verb, before
+  "dat"/"dass", so "De bronnen vermelden dat aanbieders geen terugbetaling
+  geven" used to count as a refusal. It is an answer now, and a second
+  negation after "maar" still declines.
 - Left as is: "describe that fine regime" reads as a reported claim. Without a
   parser it looks like "mention that providers pay", and scoring a claim as a
   refusal is the costlier mistake.
