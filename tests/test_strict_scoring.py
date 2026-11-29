@@ -175,6 +175,13 @@ def test_content_in_dutch_spanish_german_is_not_a_refusal(text):
     # negation that follows is still inside the reported claim
     "De bronnen vermelden dat aanbieders geen terugbetaling geven [S1].",
     "Die Quellen erwähnen, dass Anbieter keine Erstattung geben [S1].",
+    "Die Quellen erwähnen, dass Anbieter keinen Ersatz leisten [S1].",
+    "Die Quellen beschreiben, dass Anbieter keinerlei Erstattung geben [S1].",
+    "Die Quellen erwähnen, dass keiner der Anbieter zahlt [S1].",
+    "Die Quellen erwähnen, dass Anbieter keinem Kunden etwas erstatten [S1].",
+    # word patterns cannot tell these from a refusal without misreading claims
+    "The context says nothing is exempt from the ban on social scoring [S1].",
+    "According to the documents, there is no cap on fines, which are listed in Annex III [S1].",
     # "that" is read as a claim clause even when it could be a demonstrative:
     # without a parser, "describe that fine regime" and "mention that providers
     # pay" look alike, and calling a claim a refusal is the costlier mistake.
@@ -197,6 +204,10 @@ def test_a_claim_after_a_clause_break_is_an_answer(answer):
     # match covers both
     "De bronnen vermelden dat aanbieders geen terugbetaling geven, maar ze noemen geen model [S1].",
     "De bronnen vermelden niet dat aanbieders iets terugbetalen [S1].",
+    "Die Quellen enthalten keinerlei Angaben dazu [S1].",
+    "Die Quellen nennen keinen der Anbieter [S1].",
+    "In den Dokumenten gibt es keine Antwort darauf [S1].",
+    "Die Quellen erwähnen, dass Anbieter keinen Ersatz leisten, aber sie nennen keinen Grenzwert [S1].",
     "The sources do not give an answer [S1].",
     "The sources do not contain the answer, but do not discuss individual models [S1].",
     # aa-19 in eval/results/answer_eval_results.jsonl: after "but", the negation
