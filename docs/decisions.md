@@ -141,6 +141,13 @@ keeps them.
   ("the criteria, procedures, and methodologies"), so a refusal by `gemma4:12b`
   scored as an answer. It splits now only when no comma comes before it in the
   clause. None of the 311 stored rows changes verdict.
+- **From the CodeRabbit review of #50, the same day:** a claim reported with
+  "that" ("the sources mention that military systems are exempt") and a negative
+  fact after a hedge ("I do not know, but no fine applies") are answers, not cited
+  refusals; "the sources do not name any model" is a refusal, as the docstring
+  already said. `rescore_offline.py` no longer resets the recorded cited-refusal
+  count to 0. None of the 311 stored rows, nor the 204 Ollama answers of the day,
+  changes verdict.
 - **Open:** a bare integer anywhere in the answer that rounds to the expected
   value still matches ("2 items" for 2.4). A clause that refers to the sources
   as "they" does not count as describing them.
