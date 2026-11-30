@@ -31,6 +31,16 @@ what follows declines too ("because the sources do not mention it"); "as" and
 to cited answers; an uncited answer with a strong phrase in any sentence stays
 a refusal, as before.
 
+Whatever keeps declining after a contrast or a conjunction must do so in every
+clause: "I don't know, but the sources describe the procedure and providers
+must register [S1]" claims something in its last clause, and so does "Ich kann
+nicht sagen, welche Regel gilt und Anbieter müssen sich registrieren [S1]".
+After text that declines, a noun, an article and a noun, or a question closes
+a list ("do not mention fines and penalties", "describe the procedure and the
+deadlines", "and to whom"); a word that is also a pronoun or a verb ("y está",
+"en het", "und die", "et a") is read as a claim. The first example read as a
+refusal before this change too; no stored answer contains such a clause.
+
 Together these change 7 of the 311 stored answers, all refusals that were
 scored as answers (re-scored with `scripts/rescore_offline.py`, no new run).
 aa-17 (rerank-off) changes the re-ranker comparison (see that entry), and the
@@ -45,12 +55,24 @@ es" would also turn "In den Dokumenten gibt es keine Antwort darauf" into an
 answer; "Sí, no" reads as the condition "si no"; a decline-only phrase followed
 by another sentence, an offer ("I can help with ...") or a polite request, is
 not a refusal; "I cannot say which applies as providers must register" reads as
-a refusal and "lesquels et comment" as a claim. Three limits were already there
-before this change: before "I don't know", a date or a claim without a figure
-("Providers must register, I don't know more [S1]") is not read as a claim;
-"they" after "but" is read as the sources ("I do not know, but they do not give
-refunds [S1]" declines); and "The fine is 35 million. I don't know." without
-citations is a refusal.
+a refusal; Dutch "en" opens a clause only before an article, a pronoun or one
+of the listed verbs, so "... en boetes stijgen" stays with the refusal; and a
+list read as a claim is a refusal lost: "and" inside the question ("lesquels
+sont désignés et comment", "which rules apply to providers and deployers"),
+or "und die Fristen" after a description; and after text that declines, a
+clause or a noun phrase of more than two words after "and" is read as a claim
+("describe the scope and purpose of the act", "do not mention it and the
+question is vague", "en wat geldt", "und was gilt"). Telling a noun phrase from
+a clause would need a verb list for five languages, and each wider rule tried
+so far let a claim through as a refusal. Four
+limits were already there before this change: before "I don't know", a date or
+a claim without a figure ("Providers must register, I don't know more [S1]") is
+not read as a claim; "they" after "but" is read as the sources ("I do not know,
+but they do not give refunds [S1]" declines); "The fine is 35 million. I don't
+know." without citations is a refusal; and a separate sentence that describes
+the sources is not split at "and" ("I don't know. The sources describe the
+procedure and the fine applies [S1]"), because there "and" often joins two
+nouns ("describe the criteria and procedure by which ...", aa-17).
 
 "nothing", "no model is mentioned", keinem/keiner/keines and "I cannot say why"
 are left out on purpose: they would turn claims into refusals ("I cannot say

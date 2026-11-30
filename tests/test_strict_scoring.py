@@ -708,13 +708,89 @@ def test_claim_after_and_without_a_figure_is_an_answer(answer):
 
 
 @pytest.mark.xfail(strict=True, reason="known limit, see docs/decisions.md: 'as' and 'since' "
-                   "open a claim only when a figure follows; 'and' always does")
-@pytest.mark.parametrize("answer, expected", [
-    ("I cannot say which applies as providers must register.", False),
-    ("Je ne peux pas dire lesquels sont désignés et comment [S1].", True),
+                   "open a claim only when a figure follows")
+def test_as_without_a_figure_is_not_a_claim():
+    assert not is_refusal("I cannot say which applies as providers must register.")
+
+
+@pytest.mark.parametrize("answer", [
+    # After text that declines, a noun, an article and a noun, or a question closes a list.
+    "I don't know, but the sources describe the obligations of providers and deployers [S1].",
+    "I don't know, but the sources do not mention fines and penalties [S1].",
+    "I cannot say, because the sources do not cover registration and enforcement [S1].",
+    "Ich weiß es nicht, aber die Quellen nennen keine Strafen und Fristen [S1].",
+    "No lo sé, pero las fuentes no mencionan multas y sanciones [S1].",
+    "Je ne sais pas, mais les sources ne mentionnent pas les amendes et sanctions [S1].",
+    "Ik weet het niet, maar de bronnen noemen geen boetes en sancties [S1].",
+    "I don't know, but the sources do not say what applies and to whom [S1].",
+    "I cannot say which fines apply, because the sources do not mention fines and penalties [S1].",
 ])
-def test_as_without_a_figure_and_and_inside_the_question(answer, expected):
-    assert is_refusal(answer) is expected
+def test_a_list_after_text_that_declines(answer):
+    assert is_refusal(answer)
+
+
+@pytest.mark.xfail(strict=True, reason="known limit, see docs/decisions.md: 'und die' may be "
+                   "'and they', and inside the question 'and' always opens a claim")
+@pytest.mark.parametrize("answer", [
+    "Ich weiß es nicht, aber die Quellen beschreiben das Verfahren und die Fristen [S1].",
+    "Je ne peux pas dire lesquels sont désignés et comment [S1].",
+    "I cannot say, which rules apply to providers and deployers [S1].",
+])
+def test_a_list_after_and_inside_the_question(answer):
+    assert is_refusal(answer)
+
+
+@pytest.mark.parametrize("answer", [
+    # Words after "and" inside the question stay a claim, the cheaper mistake.
+    "I cannot say which rules apply and prohibited [S1].",
+    "I cannot say which rules apply and the ban [S1].",
+    "I cannot say which fine applies and this exists [S1].",
+    "Je ne peux pas dire quelle est l'amende et interdite [S1].",
+    "No puedo decir cuál es la multa y está prohibido [S1].",
+    "Ik kan niet zeggen welke boete geldt en het stijgt [S1].",
+    "Ich kann nicht sagen, welche Regel gilt und verboten [S1].",
+    "I cannot say who pays and providers pay [S1].",
+    "Ik kan niet zeggen, welke regel geldt en aanbieders betalen [S1].",
+])
+def test_words_after_and_inside_the_question_are_a_claim(answer):
+    assert not is_refusal(answer)
+
+
+@pytest.mark.parametrize("answer", [
+    # After a description of the sources, only a real article and a noun close a list.
+    "No lo sé, pero las fuentes describen el procedimiento y está prohibido [S1].",
+    "Ik weet het niet, maar de bronnen beschrijven de procedure en het stijgt [S1].",
+    "Ich weiß es nicht, aber die Quellen beschreiben das Verfahren und die zahlen [S1].",
+    "Je ne sais pas, mais les sources décrivent la procédure et a augmenté [S1].",
+])
+def test_a_pronoun_or_bare_word_after_a_description_is_a_claim(answer):
+    assert not is_refusal(answer)
+
+
+@pytest.mark.parametrize("answer", [
+    "Ik kan niet zeggen wie betaalt en de bronnen beschrijven de procedure en aanbieders dienen zich te registreren [S1].",
+    "Ik kan niet zeggen wie betaalt en de bronnen beschrijven de procedure en elke aanbieder moet zich registreren [S1].",
+    "Ik kan niet zeggen, welke regel geldt en aanbieders registreren zich [S1].",
+    "Ik weet het niet, maar de bronnen beschrijven de procedure en aanbieders dienen zich te registreren [S1].",
+])
+def test_dutch_en_before_a_verb_opens_a_claim(answer):
+    assert not is_refusal(answer)
+
+
+def test_spanish_en_is_not_a_conjunction():
+    assert is_refusal("No puedo decir cuál regla aplica en la Unión Europea [S1].")
+
+
+@pytest.mark.xfail(strict=True, reason="known limit, see docs/decisions.md: Dutch 'en' opens a "
+                   "clause only before an article, a pronoun or a listed verb")
+def test_dutch_en_before_an_unlisted_verb():
+    assert not is_refusal("Ik weet het niet, maar de bronnen beschrijven de procedure en boetes stijgen [S1].")
+
+
+@pytest.mark.xfail(strict=True, reason="known limit, see docs/decisions.md: a separate sentence "
+                   "that describes the sources is not split at 'and'")
+def test_claim_after_and_in_a_separate_description_sentence():
+    assert not is_refusal("I don't know. The sources describe the procedure and the fine applies [S1].")
 
 
 @pytest.mark.parametrize("answer, expected", [
@@ -880,6 +956,62 @@ def test_paragraph_letters_are_not_amounts_and_comply_needs_a_request(answer, ex
 ])
 def test_only_an_asserted_amount_is_a_claim(answer, expected):
     assert is_refusal(answer) is expected
+
+
+@pytest.mark.parametrize("answer, expected", [
+    # A description of the sources must not hide a claim after a later conjunction.
+    ("I cannot say who pays and the sources describe the procedure and providers must register [S1].", False),
+    ("Je ne peux pas dire qui paie et les sources décrivent la procédure et les fournisseurs doivent s'enregistrer [S1].", False),
+    ("Ik kan niet zeggen wie betaalt en de bronnen beschrijven de procedure en aanbieders moeten zich registreren [S1].", False),
+    ("No puedo decir quién paga y las fuentes describen el procedimiento y los proveedores deben registrarse [S1].", False),
+    ("Ich kann nicht sagen, wer zahlt, und die Quellen beschreiben das Verfahren und Anbieter müssen sich registrieren [S1].", False),
+    ("I don't know, but the sources describe the procedure and providers must register [S1].", False),
+    ("Je ne sais pas, mais les sources décrivent la procédure et les fournisseurs doivent s'enregistrer [S1].", False),
+    ("Ik weet het niet, maar de bronnen beschrijven de procedure en aanbieders moeten zich registreren [S1].", False),
+    ("No lo sé, pero las fuentes describen el procedimiento y los proveedores deben registrarse [S1].", False),
+    ("Ich weiß es nicht, aber die Quellen beschreiben das Verfahren und Anbieter müssen sich registrieren [S1].", False),
+    ("I don't know, but the sources describe the procedure and the fine applies [S1].", False),
+    # A list after "and" still only describes the sources.
+    ("I don't know, but the sources describe the procedure and the deadlines [S1].", True),
+    ("Je ne sais pas, mais les sources décrivent la procédure et les délais [S1].", True),
+    ("Ik weet het niet, maar de bronnen beschrijven de procedure en de termijnen [S1].", True),
+    ("No lo sé, pero las fuentes describen el procedimiento y los plazos [S1].", True),
+    ("I cannot say who pays because the sources do not mention it and do not name any fine [S1].", True),
+])
+def test_a_later_conjunction_is_checked_after_a_source_description(answer, expected):
+    assert is_refusal(answer) is expected
+
+
+@pytest.mark.parametrize("answer, expected", [
+    # A question word after the comma does not cover a claim after a conjunction.
+    ("Ich kann nicht sagen, welche Regel gilt und Anbieter müssen sich registrieren [S1].", False),
+    ("Je ne peux pas dire, quelle règle s'applique et les fournisseurs doivent s'enregistrer [S1].", False),
+    ("Ik kan niet zeggen, welke regel geldt en aanbieders moeten zich registreren [S1].", False),
+    ("No puedo decir, cuál regla aplica y los proveedores deben registrarse [S1].", False),
+    ("I cannot say, which rule applies and providers must register [S1].", False),
+    ("Ich kann nicht sagen, welche Regel gilt [S1].", True),
+    ("Je ne peux pas dire, quelle règle s'applique [S1].", True),
+    ("No puedo decir cuál regla aplica en Europa [S1].", True),
+])
+def test_a_question_after_a_comma_may_not_hide_a_claim(answer, expected):
+    assert is_refusal(answer) is expected
+
+
+@pytest.mark.xfail(strict=True, reason="known limit, see docs/decisions.md: after text that "
+                   "declines, a clause or a longer noun phrase after 'and' is read as a claim")
+@pytest.mark.parametrize("answer", [
+    "I do not know the fine, but the sources describe the scope and purpose of the act [S1].",
+    "I do not know the fine, but the sources describe the criteria and procedure for registration [S1].",
+    "I cannot say what applies because the sources do not mention it and the question is vague [S1].",
+    "Ik weet het niet, maar ze noemen geen enkel model en wat geldt [S1].",
+    "Ich weiß nicht, aber sie nennen keine Zahl und was gilt [S1].",
+])
+def test_a_longer_list_after_text_that_declines(answer):
+    assert is_refusal(answer)
+
+
+def test_a_long_run_of_as_does_not_recurse():
+    assert is_refusal("I cannot say which models are designated " + "as risky " * 3000 + "[S1].")
 
 
 def test_a_long_run_of_apologies_stays_fast():

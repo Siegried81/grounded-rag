@@ -406,14 +406,19 @@ _ASSERTING_VERBS = frozenset({
 # always do: when unsure, the sentence is read as an answer, the cheaper
 # mistake. "as" and "since" also occur inside the question ("which models are
 # designated as presenting a risk", "since 2025"), so they count only when an
-# amount follows. Dutch "en" needs a following article or pronoun, since Spanish
-# "en" means "in".
+# amount follows. Dutch "en" needs a following article, pronoun or "elke/alle",
+# or one of the listed Dutch verbs within the next three words ("en aanbieders
+# moeten"), since Spanish "en" means "in". Another verb ("en boetes stijgen")
+# is missed.
 # A clause that itself declines ("because the sources do not mention it") is a
 # reason, not a claim (see `_sentence_is_pure_refusal`).
 _CLAUSE_OPENER_RE = re.compile(
     r"\b(?:because|parce que|puisque|porque|ya que|weil|denn|omdat|"
     r"and|so|while|whereas|car|et|donc|pues|y|und|dus|since|as|"
-    r"en(?= (?:de|het|een|er|ze|zij|hij|dat|dit)\b))\b"
+    r"en(?= (?:de|het|een|er|ze|zij|hij|dat|dit|elke|alle|iedere)\b"
+    r"|(?: \w+){1,2} (?:moet|moeten|is|zijn|heeft|hebben|mag|mogen|kan|kunnen|wordt|worden|"
+    r"dient|dienen|zal|zullen|geldt|gelden|bedraagt|bedragen|betaalt|betalen|"
+    r"registreert|registreren)\b))\b"
 )
 
 # Superscript digits, mapped to their ASCII value. A run of them is an exponent,
@@ -598,6 +603,72 @@ def _inside_reported_claim(norm: str, pos: int) -> bool:
     return bool(claims) and not _CONTRAST_RE.search(norm[claims[-1].end():pos])
 
 
+def _conjunct_clauses(norm: str) -> list[str]:
+    """Split normalized text at the conjunctions of `_CLAUSE_OPENER_RE`.
+
+    "as" and "since" are left in place: inside a description they rarely open a
+    clause ("practices such as social scoring"), and a figure after them is
+    already caught, since a declining text carries no digit.
+    """
+    pieces, start = [], 0
+    for m in _CLAUSE_OPENER_RE.finditer(norm):
+        if m.group() not in ("as", "since"):
+            pieces.append(norm[start:m.start()].strip())
+            start = m.end()
+    pieces.append(norm[start:].strip())
+    return [p for p in pieces if p]
+
+
+# Articles that only open a noun. Demonstratives and articles that double as a
+# pronoun or a verb are left out: "y esta prohibido" (accents stripped from
+# "está"), "en het stijgt", "und die zahlen", "und das gilt", "et a augmente"
+# each make a claim.
+_LIST_ARTICLES = frozenset({
+    "the", "an", "le", "l", "les", "un", "une", "des", "du",
+    "de", "een", "el", "los", "las", "una", "der", "den", "dem", "ein", "eine",
+})
+
+
+def _is_list_item(piece: str) -> bool:
+    """True if what follows a conjunction closes a list instead of opening a clause.
+
+    That is one word, an article and one word, or a question, with or without a
+    preposition before it: "do not mention fines and penalties", "describe the
+    procedure and the deadlines", "do not say what applies and to whom". It is
+    only used after text that already declines; a verb ("and providers pay")
+    still makes a clause.
+    """
+    words = piece.split()
+    if _ASSERTING_VERBS.intersection(words):
+        return False
+    return (len(words) == 1 or (len(words) == 2 and words[0] in _LIST_ARTICLES)
+            or bool(re.match(r"(?:\w+ )?(?:" + _QUESTION_WORDS + r"|(?:whom|when|why|comment|"
+                             r"pourquoi|quand|hoe|waarom|wanneer|como|cuando|por que|warum|wann)\b)",
+                             piece)))
+
+
+def _opens_claim(tail: str) -> bool:
+    """True if a conjunction in the words after "I cannot say ..." opens a claim.
+
+    Each clause after the first conjunction must keep declining ("because the
+    sources do not mention it"). "as" and "since" also occur inside the question
+    ("which models are designated as presenting a risk"), so they open a claim
+    only with an amount after them, and later conjunctions are still checked.
+    """
+    while True:
+        opener = _CLAUSE_OPENER_RE.search(tail)
+        if not opener:
+            return False
+        reason = tail[opener.end():].strip()
+        if _AMOUNT_RE.search(reason):
+            return True
+        if opener.group() not in ("as", "since"):
+            break
+        tail = reason
+    return not (_continues_declining(reason) or (
+        len(_conjunct_clauses(reason)) == 1 and _sentence_is_refusal(reason)))
+
+
 def _continues_declining(tail: str) -> bool:
     """True if the words after a contrast keep declining instead of claiming something.
 
@@ -606,11 +677,19 @@ def _continues_declining(tail: str) -> bool:
     pronoun for them or nothing comes before the negation ("... but do not name
     any model", "... mais elles ne donnent aucun chiffre"; not "... but no laws
     cover military systems" or "... but providers do not give refunds"), and
-    never a sentence with a figure.
+    never a sentence with a figure. Every clause after a conjunction must keep
+    declining too: "the sources describe the procedure and providers must
+    register" claims something in its second clause.
     """
     norm = normalize_text(_CITATION_RE.sub(" ", tail))
     if not norm or re.search(r"\d", norm):
         return False
+    pieces = _conjunct_clauses(norm)
+    if len(pieces) > 1:
+        # A later piece of one word, or an article and one word, closes a list
+        # ("the procedure and the deadlines"); a verb makes it a clause.
+        return _continues_declining(pieces[0]) and all(
+            _continues_declining(p) or _is_list_item(p) for p in pieces[1:])
     if _sentence_is_refusal(norm) or _sentence_only_describes_sources(norm):
         return True
     # The negation must be about what the sources say ("do not name any model"),
@@ -728,21 +807,21 @@ def _sentence_is_pure_refusal(sentence: str) -> bool:
         part_norm = normalize_text(_CITATION_RE.sub(" ", part))
         decline = _DECLINE_ONLY_RE.search(part_norm)
         if decline:
-            opener = _CLAUSE_OPENER_RE.search(part_norm[decline.end():])
-            if opener:
-                reason = part_norm[decline.end():][opener.end():].strip()
-                if opener.group() in ("as", "since"):
-                    if _AMOUNT_RE.search(reason):
-                        return False
-                elif _AMOUNT_RE.search(reason) or not (
-                        _continues_declining(reason) or _sentence_is_refusal(reason)):
-                    return False
+            if _opens_claim(part_norm[decline.end():]):
+                return False
             for later in parts[i + 1:]:
                 text = normalize_text(_CITATION_RE.sub(" ", later))
                 contrast = _CONTRAST_RE.match(text)
                 if contrast:
                     text = text[contrast.end():].strip()
-                if text and not re.match(_QUESTION_WORDS, text) and not _continues_declining(text):
+                if not text:
+                    continue
+                # A question ("welche Regel gilt") may go on to a claim after a
+                # conjunction ("... und Anbieter müssen sich registrieren").
+                if re.match(_QUESTION_WORDS, text):
+                    if _opens_claim(text):
+                        return False
+                elif not _continues_declining(text):
                     return False
             break
     norm = normalize_text(_CITATION_RE.sub(" ", first))
