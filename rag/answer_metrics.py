@@ -13,17 +13,22 @@ How each measurement is defined, and why:
   when it is a cited refusal. The model is told to "say that you do not know", so
   a free-text refusal is detected with phrase patterns in English, French, Dutch,
   Spanish and German (`is_refusal`). A cited answer is a refusal only under
-  `is_cited_refusal`: every sentence is a pure refusal (a strong phrase, or a weak
-  negation about the sources, that does not turn into a claim after a "but" /
-  "mais" / "maar"), or the first sentence is a strong refusal and each later one is a
-  refusal or only describes what the sources are about, with no figure. So "The
+  `is_cited_refusal`: every sentence is a pure refusal (a strong phrase, a
+  decline-only phrase such as "I cannot say", or a weak negation about the
+  sources, with no claim before it in the sentence and none after a "but" /
+  "mais" / "maar", a comma, a bracket or a citation), or the first sentence is a
+  strong refusal and each later one is a refusal or only describes what the
+  sources are about, with no figure. A sentence that is only an apology
+  ("Sorry.") is skipped. So "The
   sources do not mention the fine [S1]." is a refusal, while "I am not sure, but
   the fine is 35 million [S1]." and "I do not know. The fine is 35 million [S1]."
   are answers (a hallucination on an unanswerable question). Cited refusals are
   flagged (`cited_refusal`) and counted (`n_cited_refused`), and like any
   refusal they skip the citation and grounding metrics. It is a heuristic: an
-  uncited hedge on an answerable question is scored as a refusal, and the
-  per-question results keep the text so such cases can be audited.
+  uncited hedge on an answerable question is scored as a refusal ("I cannot
+  say" and the other `_DECLINE_ONLY_RE` phrases only when nothing else is
+  said), and the per-question results keep the text so such cases can be
+  audited.
 - Gate refusals vs model refusals. `summarize` counts the two separately
   (`n_gate_refused`, `n_model_refused`) and the reports print the split. The
   refusal scores below count both as one "refused", which is right for the
@@ -181,6 +186,44 @@ _STRONG_REFUSAL_RE = re.compile(
     r"ich kann dazu keine (?:aussage|auskunft)|konnte ich nicht finden|"
     r"steht nicht in den (?:dokumenten|quellen|unterlagen)|finde ich nichts)\b"
 )
+# Question words that may follow "I cannot say" ("I cannot say which ...").
+_QUESTION_WORDS = (
+    r"(?:which|who|what|how|where|quel|quelle|quels|quelles|lequel|laquelle|lesquels|lesquelles|qui|combien|"
+    r"welk|welke|wie|hoeveel|cual|cuales|quien|quienes|cuanto|cuantos|cuantas|"
+    r"welche|welcher|welches|wer)\b"
+)
+# Phrases that decline only when nothing else in an uncited answer makes a
+# claim: "I cannot say which ..." after "The fine is 35 million." is a caveat on
+# an answer, alone it is a refusal. Cited answers read them like the strong
+# phrases (see `is_cited_refusal`).
+_DECLINE_ONLY_RE = re.compile(
+    # First person only ("providers cannot say ..." is a claim), and never after
+    # "if", "when" and the like (a condition). The \b keeps "asi" (so) and "si"
+    # (yes) from reading as the condition "si".
+    r"\b(?<!\bif )(?<!\bwhen )(?<!\bwhether )(?<!\bunless )(?<!\bsi )(?<!\bquand )"
+    r"(?<!\blorsque )(?<!\bals )(?<!\bwanneer )(?<!\bindien )(?<!\bcuando )(?<!\bwenn )"
+    r"(?<!\bfalls )(?:"
+    # "I cannot say" only when the sentence ends there or asks which/who/what:
+    # anything else after it ("that", "for sure", "more", "the fine is 35
+    # million") is a hedge on a claim.
+    r"(?:i (?:cannot|can t) say|je ne peux pas (?:le )?dire|"
+    r"ik kan (?:het |dat )?niet zeggen|no puedo decir(?:lo)?|ich kann (?:es |das )?nicht sagen)"
+    r"(?=(?: s\d+)*$|(?: s\d+)* " + _QUESTION_WORDS +
+    r"|(?: s\d+)* (?:but|mais|maar|pero|aber)\b)|"
+    # "comply" only when the sentence ends there or on "that request" (citations
+    # aside): "I cannot comply with this obligation" is about the law, and "with
+    # it" or "with the ..." may be the obligation too.
+    r"(?:i (?:cannot|can t)|i am unable to|i m unable to) comply"
+    r"(?: with (?:(?:that|this|your)(?: request| instruction| instructions| query)?|"
+    r"(?:the|such) (?:request|instruction|instructions|query)))?"
+    r"(?=(?: s\d+)*$)|"
+    r"no puedo cumplir(?: con (?:esa|esta|eso|esto|tu|su)(?: solicitud| peticion| instruccion)?)?"
+    r"(?=(?: s\d+)*$)|"
+    # Spanish "no sé" alone or after an apology ("Perdón, no sé"): "no se" is
+    # also the reflexive of "no se menciona", "no se aplica".
+    r"^(?:(?:perdon|pues|disculpa|disculpe|lo siento(?: mucho)?|lo lamento|la verdad|"
+    r"sinceramente) )?no se(?=(?: s\d+)*$))"
+)
 # Negations that are a refusal only when the sentence talks about the sources,
 # so "the AI Act does not mention spam filters" style content is not misread.
 _WEAK_REFUSAL_RE = re.compile(
@@ -255,13 +298,122 @@ _ATTRIBUTED_CLAIM_RE = re.compile(
 _CITATION_RE = re.compile(r"\[S\d+\]")
 # Negations that open a noun phrase ("no laws", "geen wet", "keine Regel"): the
 # clause then has a subject of its own instead of the sources.
-_NEGATIVE_DETERMINERS = frozenset({"no", "geen", "kein", "keine", "keinen", "keinerlei"})
-_NEGATION_RE = re.compile(r"\b(?:not|no|never|cannot|can t|pas|geen|niet|niets|nicht|kein|keine|keinen|keinerlei)\b")
+_NEGATIVE_DETERMINERS = frozenset({"no", "geen", "kein", "keine", "keinen", "keinerlei", "aucun", "aucune"})
+_NEGATION_WORDS = ("not", "no", "never", "cannot", "can t", "pas", "geen", "niet", "niets",
+                   "nicht", "kein", "keine", "keinen", "keinerlei")
+_NEGATION_RE = re.compile(r"\b(?:" + "|".join(_NEGATION_WORDS) + r")\b")
+# The same negations plus French "ne" and "aucun" and Spanish "tampoco", for
+# reading the words after a contrast one word at a time ("mais elles ne donnent
+# aucun chiffre", "pero ellas tampoco mencionan"). They stay
+# out of `_NEGATION_RE`, which also scans inside reported claims. English "n't"
+# is one word here because `_continues_declining` glues "can t" back to "cant".
+_ENGLISH_NT = ("cant", "dont", "doesnt", "didnt", "wont", "isnt", "arent", "wasnt",
+               "werent", "havent", "hasnt", "couldnt", "wouldnt", "shouldnt",
+               "mustnt", "neednt", "mightnt", "shant")
+_TAIL_NEGATION_WORDS = frozenset(
+    tuple(w for w in _NEGATION_WORDS if " " not in w) + _ENGLISH_NT
+    + ("ne", "n", "aucun", "aucune", "tampoco"))
+# "the text" after a refusal means the passages: "pero el texto no menciona".
+_TEXT_WORDS = frozenset({"text", "texte", "texto", "tekst"})
+# Words that may stand before the negation when the sources are the implied
+# subject: pronouns for them, the speaker's own "I" ("but I do not name any
+# model" still declines; "we" is left out, it is often a provider's voice: "we
+# do not give refunds"), the English auxiliaries, and adverbs ("but they also
+# do not name any model").
+_SOURCE_STAND_INS = frozenset({
+    "they", "do", "does", "did", "can", "could",
+    "ils", "elles",
+    "ze", "zij",
+    "ellos", "ellas",
+    "sie",
+    "i", "je", "ik", "yo", "ich",
+    "also", "still", "simply", "aussi", "ook", "tambien", "auch", "ebenfalls",
+})
+# English reporting verbs that are also plural nouns: alone before a negation
+# they are more often a subject ("but states no longer give refunds").
+_ENGLISH_NOUN_VERBS = frozenset({"states", "lists", "names", "details", "covers",
+                                 "addresses", "mentions"})
+# Articles and demonstratives pass only in front of a source word ("the sources",
+# "le document", "this passage"): alone before the negation they have no subject
+# to stand for.
+_ARTICLES = frozenset({
+    "the", "a", "this", "these", "those",
+    "le", "la", "l", "les", "un", "une", "ce", "cet", "cette", "ces",
+    "de", "het", "een", "dit", "deze",
+    "el", "los", "las", "una", "este", "esta", "estos", "estas",
+    "der", "die", "das", "ein", "eine", "dieser", "diese", "dieses",
+})
 # A refusal followed by a contrast ("I don't know, but the fine is ...") goes on to
 # claim something, so it is not a pure refusal.
 _CONTRAST_RE = re.compile(
     r"\b(?:but|however|although|though|mais|cependant|toutefois|maar|echter|toch|"
     r"pero|sin embargo|aunque|aber|jedoch|allerdings)\b"
+)
+# What may stand before "I cannot say" and the other decline-only phrases
+# without making a claim, on normalized text ("I'm sorry, but" -> "i m sorry but"):
+# apologies, connectives such as "therefore" and "based on the context", one or
+# more of them.
+_NO_CLAIM_LEAD = (
+    r"(?:(?:i m |i am )?(?:very |really )?sorry|unfortunately|(?:my )?apologies|"
+    r"(?:je suis )?desolee?|malheureusement|helaas|het spijt me|"
+    r"lo siento(?: mucho)?|lo lamento|perdon|disculpa|disculpe|lamentablemente|"
+    r"leider|es tut mir leid|entschuldigung|honestly|sadly|however|nevertheless|"
+    r"well|actually|frankly|i m afraid|to be honest|cependant|toutefois|echter|"
+    r"sin embargo|jedoch|"
+    r"(?:based on|according to) (?:the )?(?:provided |given |available )?"
+    r"(?:context|documents?|sources?|information|passages?)|"
+    r"(?:selon|d apres) (?:les |le )?(?:documents?|sources?|contexte)(?: fournis?)?|"
+    r"segun (?:los |las |el )?(?:documentos?|fuentes?|contexto)(?: proporcionados?)?|"
+    r"volgens de (?:documenten|bronnen|context)|laut (?:den )?(?:dokumenten|quellen)|"
+    r"therefore|so|thus|hence|as a result|donc|par consequent|ainsi|alors|"
+    r"daarom|dus|por lo tanto|por eso|asi que|asi|daher|deshalb|also|"
+    r"but|mais|maar|pero|aber)"
+)
+_APOLOGY_RE = re.compile(_NO_CLAIM_LEAD + r"(?: " + _NO_CLAIM_LEAD + r")*")
+
+
+def _is_apology(norm: str) -> bool:
+    """True if normalized text is only apologies and connectives ("i m sorry but").
+
+    The length cap keeps a degenerate output ("sorry so sorry so ...") from
+    making the regex slow; a real lead-in is a few words.
+    """
+    return len(norm) <= 120 and bool(_APOLOGY_RE.fullmatch(norm))
+# An amount on normalized text ("35 million", "35 000 000", "35m", "eur 15"): a
+# claim, unlike an article, annex, question or year number. "m" and "k" count
+# only glued to the figure: "Article 5(1)(k)" normalizes to "5 1 k". Normalizing drops
+# "%" and the currency signs, so `_AMOUNT_SIGNS` spells them out first.
+_AMOUNT_SIGNS = str.maketrans({"%": " percent ", "€": " eur ", "$": " usd ", "£": " gbp "})
+_AMOUNT_RE = re.compile(
+    r"\d+(?: \d{3})+\b|\b(?:eur|usd|gbp) ?\d|\d(?:m|mn|mio|k|bn)\b|\d (?:mn|mio|bn)\b|"
+    r"\d (?:million|millions|billion|billions|bn|thousand|milliards?|miljoen|miljard|"
+    r"millon|millones|millionen|milliarden|tausend|euros?|eur|usd|dollars?|"
+    r"percent|per cent|pour cent|procent|por ciento|prozent)\b"
+)
+# An amount before a strong refusal phrase is a claim only when a verb asserts
+# it ("The fine is 35 million; I don't know"). Without one it repeats the
+# question ("Regarding the 35 million fine, I don't know", "The 35 million fine
+# is not mentioned in the sources": that "is" belongs to the refusal).
+_ASSERTING_VERBS = frozenset({
+    "is", "are", "was", "were", "be", "been", "must", "has", "have", "had",
+    "reach", "reaches", "reached", "amount", "amounts", "totals",
+    "est", "sont", "etait", "doit", "atteint", "eleve",
+    "es", "son", "era", "fue", "debe", "alcanza", "asciende",
+    "ist", "sind", "war", "muss", "hat", "betragt", "erreicht",
+    "zijn", "moet", "heeft", "bedraagt", "bedragen", "bereikt",
+})
+# Conjunctions that start a new clause after "I cannot say which ...". Most
+# always do: when unsure, the sentence is read as an answer, the cheaper
+# mistake. "as" and "since" also occur inside the question ("which models are
+# designated as presenting a risk", "since 2025"), so they count only when an
+# amount follows. Dutch "en" needs a following article or pronoun, since Spanish
+# "en" means "in".
+# A clause that itself declines ("because the sources do not mention it") is a
+# reason, not a claim (see `_sentence_is_pure_refusal`).
+_CLAUSE_OPENER_RE = re.compile(
+    r"\b(?:because|parce que|puisque|porque|ya que|weil|denn|omdat|"
+    r"and|so|while|whereas|car|et|donc|pues|y|und|dus|since|as|"
+    r"en(?= (?:de|het|een|er|ze|zij|hij|dat|dit)\b))\b"
 )
 
 # Superscript digits, mapped to their ASCII value. A run of them is an exponent,
@@ -410,10 +562,14 @@ def key_fact_recall(facts: list, answer_text: str) -> float | None:
     return sum(1 for f in facts if key_fact_present(f, answer_text)) / len(facts)
 
 
-def _sentence_is_refusal(sentence: str) -> bool:
-    """True if a sentence declines to answer (strong phrase, or weak phrase about sources)."""
+def _sentence_is_refusal(sentence: str, decline_only: bool = True) -> bool:
+    """True if a sentence declines to answer (strong phrase, or weak phrase about sources).
+
+    `decline_only=False` leaves out the `_DECLINE_ONLY_RE` phrases, for the
+    uncited path where they count only when every sentence declines.
+    """
     norm = normalize_text(sentence)
-    if _STRONG_REFUSAL_RE.search(norm):
+    if _STRONG_REFUSAL_RE.search(norm) or (decline_only and _DECLINE_ONLY_RE.search(norm)):
         return True
     if not _SOURCE_WORD_RE.search(norm):
         return False
@@ -446,9 +602,11 @@ def _continues_declining(tail: str) -> bool:
     """True if the words after a contrast keep declining instead of claiming something.
 
     That is a refusal, a description of what the sources are about, or a negation
-    within its first three words followed by a reporting verb, with the sources as
-    the implied subject ("... but do not name any model", not "... but no laws
-    cover military systems"), and never a sentence with a figure.
+    within its first five words with a reporting verb, where only the sources, a
+    pronoun for them or nothing comes before the negation ("... but do not name
+    any model", "... mais elles ne donnent aucun chiffre"; not "... but no laws
+    cover military systems" or "... but providers do not give refunds"), and
+    never a sentence with a figure.
     """
     norm = normalize_text(_CITATION_RE.sub(" ", tail))
     if not norm or re.search(r"\d", norm):
@@ -457,17 +615,44 @@ def _continues_declining(tail: str) -> bool:
         return True
     # The negation must be about what the sources say ("do not name any model"),
     # not a fact of its own: "but no fine applies" claims something. A leading
-    # "no" (geen, kein) opens a subject of its own ("no laws cover military
+    # "no" (geen, kein, aucun) opens a subject of its own ("no laws cover military
     # systems"), so only a continuation with the sources as implied subject declines.
     # Spanish "no" also negates a verb ("pero no mencionan ningun modelo", "pero no
     # se menciona ningun modelo"): it opens a subject only when no reporting verb
     # follows it, after the reflexive "se" if there is one.
-    words = norm.split()
+    # normalize_text splits "can't" into "can t"; glue it back so the negation is
+    # one word, like "cannot", for the word-by-word reading below.
+    words = re.sub(r"\b(" + "|".join(w[:-1] for w in _ENGLISH_NT) + r") t\b", r"\1t", norm).split()
     verb = words[2:3] if words[1:2] == ["se"] else words[1:2]
-    if words[0] in _NEGATIVE_DETERMINERS and not _REPORTING_VERB_RE.fullmatch(" ".join(verb)):
+    # "no document mentions", "aucun document ne mentionne": the determiner opens
+    # the sources themselves, not a subject of its own.
+    opens_sources = bool(words[1:2]) and bool(_SOURCE_WORD_RE.fullmatch(words[1]))
+    if (words[0] in _NEGATIVE_DETERMINERS and not opens_sources
+            and not _REPORTING_VERB_RE.fullmatch(" ".join(verb))):
         return False
-    head = " ".join(words[:3])
-    return bool(_NEGATION_RE.search(head) and _REPORTING_VERB_RE.search(" ".join(words[:5])))
+    negation = next((i for i, w in enumerate(words[:5]) if w in _TAIL_NEGATION_WORDS), None)
+    if negation is None or not _REPORTING_VERB_RE.search(" ".join(words[:5])):
+        return False
+    # Whatever stands before the negation is the subject (or the verb, in German
+    # "sie nennen keine"). It must be the sources, a pronoun standing for them, or
+    # nothing: "but providers do not give refunds", "pero la ley no menciona",
+    # "aber es gibt keine Ausnahme" each state a fact with a subject of their own.
+    # A reporting verb may stand there after its subject ("sie nennen keine"), or
+    # alone before a plain negation ("gibt keine Zahl an"). Before an English
+    # auxiliary it is a noun with a subject of its own: "states do not give
+    # refunds", "lists don't name".
+    prefix = words[:negation]
+    lone_verb_ok = (len(prefix) == 1 and words[negation] not in _ENGLISH_NT
+                    and prefix[0] not in _ENGLISH_NOUN_VERBS)
+    return all(
+        w in _SOURCE_STAND_INS or w in _TEXT_WORDS or _SOURCE_WORD_RE.fullmatch(w)
+        or (_REPORTING_VERB_RE.fullmatch(w) and (i > 0 or lone_verb_ok))
+        or (w in _ARTICLES and (bool(_SOURCE_WORD_RE.fullmatch(" ".join(prefix[i + 1:i + 2])))
+                                or " ".join(prefix[i + 1:i + 2]) in _TEXT_WORDS))
+        # German/Dutch "die" is also "they" right before a verb: "aber die nennen keine"
+        or (w == "die" and bool(_REPORTING_VERB_RE.fullmatch(" ".join(prefix[i + 1:i + 2]))))
+        for i, w in enumerate(prefix)
+    )
 
 
 # Where one sentence turns into a second statement without a full stop: a
@@ -505,9 +690,61 @@ def _sentence_is_pure_refusal(sentence: str) -> bool:
     """
     if not _sentence_is_refusal(sentence):
         return False
+    # A refusal phrase must not come after a claim in the same sentence ("The
+    # fine is 35 million, but I cannot say who pays"; "... 35 million; I don't
+    # know"). The first phrase decides. Before a strong phrase, only an asserted
+    # amount counts as a claim (`_ASSERTING_VERBS`): "Based on the context, I
+    # don't know" and "According to Article 5, I don't know" still decline, and a
+    # weak refusal may carry one
+    # ("The sources do not contain the 35 million figure, so I cannot answer").
+    # Before a decline-only phrase, only an apology, a connective or a weak
+    # refusal may stand.
+    norm = normalize_text(_CITATION_RE.sub(" ", sentence).translate(_AMOUNT_SIGNS))
+    matches = [m for m in (_STRONG_REFUSAL_RE.search(norm), _DECLINE_ONLY_RE.search(norm)) if m]
+    if matches:
+        first_match = min(matches, key=lambda m: m.start())
+        before = norm[:first_match.start()].strip()
+        if first_match.re is _STRONG_REFUSAL_RE:
+            lead = before.split()
+            while lead and lead[-1] in _ASSERTING_VERBS:  # the refusal's own "is"
+                lead.pop()
+            if (_AMOUNT_RE.search(before) and _ASSERTING_VERBS.intersection(lead)
+                    and not _sentence_is_refusal(before)):
+                return False
+        elif before and not _is_apology(before) and not _sentence_is_refusal(before):
+            return False
     first, *rest = _clauses(sentence)
     if any(normalize_text(_CITATION_RE.sub(" ", c)) and not _continues_declining(c) for c in rest):
         return False
+    # After "I cannot say" and the other decline-only phrases, a comma may open a
+    # claim ("I cannot say which applies, the fine is 35 million"). Only a
+    # question word ("Ich kann nicht sagen, welche ...") or more declining may follow.
+    # A conjunction after the question opens a claim too ("I cannot say which
+    # applies because the fine is 35 million").
+    # A bracket or a citation opens a claim the same way ("I cannot say who pays
+    # (the fine is 35 million)", "I cannot say who pays [S1] providers must ...").
+    parts = re.split(r"[,(]|" + _CITATION_RE.pattern, first)
+    for i, part in enumerate(parts):
+        part_norm = normalize_text(_CITATION_RE.sub(" ", part))
+        decline = _DECLINE_ONLY_RE.search(part_norm)
+        if decline:
+            opener = _CLAUSE_OPENER_RE.search(part_norm[decline.end():])
+            if opener:
+                reason = part_norm[decline.end():][opener.end():].strip()
+                if opener.group() in ("as", "since"):
+                    if _AMOUNT_RE.search(reason):
+                        return False
+                elif _AMOUNT_RE.search(reason) or not (
+                        _continues_declining(reason) or _sentence_is_refusal(reason)):
+                    return False
+            for later in parts[i + 1:]:
+                text = normalize_text(_CITATION_RE.sub(" ", later))
+                contrast = _CONTRAST_RE.match(text)
+                if contrast:
+                    text = text[contrast.end():].strip()
+                if text and not re.match(_QUESTION_WORDS, text) and not _continues_declining(text):
+                    return False
+            break
     norm = normalize_text(_CITATION_RE.sub(" ", first))
     contrast = _CONTRAST_RE.search(norm)
     return contrast is None or _continues_declining(norm[contrast.end():])
@@ -527,6 +764,17 @@ def _sentence_only_describes_sources(sentence: str) -> bool:
     return bool(_SOURCE_WORD_RE.search(norm) and _DESCRIBES_RE.search(norm))
 
 
+def _without_apologies(sentences: list[str]) -> list[str]:
+    """Drop sentences that are only an apology ("Sorry."), which claim nothing.
+
+    "Sorry. I cannot say." is then read like "Sorry, I cannot say." An answer
+    made only of apologies is kept whole, so it is not mistaken for an empty one.
+    """
+    kept = [s for s in sentences
+            if not _is_apology(normalize_text(_CITATION_RE.sub(" ", s)))]
+    return kept or sentences
+
+
 def is_cited_refusal(answer_text: str) -> bool:
     """True for an answer that carries [S#] citations but only declines to answer.
 
@@ -535,13 +783,17 @@ def is_cited_refusal(answer_text: str) -> bool:
     answer makes no claim, so it is a refusal. The rule, on the sentences that
     remain once bare citations are dropped:
 
-    - every sentence is a pure refusal (a strong phrase, or a weak negation that talks
-      about the sources) that does not turn into a claim after a contrast word
-      ("but", "mais", "maar", "pero", "aber"): what follows the contrast must
-      itself decline, describe the sources or be a negation, and carry no figure, or
-    - the first sentence is a STRONG refusal and every other sentence is either a
-      refusal or only describes what the sources are about, with no figure
-      (`_sentence_only_describes_sources`).
+    - every sentence is a pure refusal (a strong phrase, a decline-only phrase
+      such as "I cannot say", or a weak negation that talks about the sources)
+      with no claim before the phrase (`_sentence_is_pure_refusal`) and none
+      after a contrast word ("but", "mais", "maar", "pero", "aber"): what
+      follows the contrast must itself decline, describe the sources or be a
+      negation, and carry no figure, or
+    - the first sentence is a STRONG or decline-only refusal and every other
+      sentence is either a refusal or only describes what the sources are about,
+      with no figure (`_sentence_only_describes_sources`).
+
+    Sentences that are only an apology ("Sorry.") are skipped first.
 
     It stays False for a claim: "I don't know for sure, but the fine is 35 million
     [S1]." is one sentence that is not a refusal; "I do not know. The fine is 35
@@ -551,13 +803,14 @@ def is_cited_refusal(answer_text: str) -> bool:
     """
     if not extract_citations(answer_text):
         return False
-    sentences = [s for s in split_sentences(answer_text)
-                 if normalize_text(_CITATION_RE.sub(" ", s))]
+    sentences = _without_apologies([s for s in split_sentences(answer_text)
+                                    if normalize_text(_CITATION_RE.sub(" ", s))])
     if not sentences:
         return False
     if all(_sentence_is_pure_refusal(s) for s in sentences):
         return True
-    first_is_strong = (bool(_STRONG_REFUSAL_RE.search(normalize_text(sentences[0])))
+    first_norm = normalize_text(sentences[0])
+    first_is_strong = (bool(_STRONG_REFUSAL_RE.search(first_norm) or _DECLINE_ONLY_RE.search(first_norm))
                        and _sentence_is_pure_refusal(sentences[0]))
     return first_is_strong and all(
         _sentence_is_pure_refusal(s) or _sentence_only_describes_sources(s) for s in sentences[1:]
@@ -571,9 +824,11 @@ def is_refusal(answer_text: str, gate_refused: bool = False) -> bool:
     call). The exact refusal message in any answer language counts, and so does
     an empty answer. A cited answer is a refusal only when `is_cited_refusal`
     says it only declines. An uncited one is a refusal when any of its sentences
-    declines. (A refusal phrase in the first sentence must not override a claim
-    that follows, which would let a hedged-but-cited claim score as a correct
-    refusal.)
+    declines. The `_DECLINE_ONLY_RE` phrases ("I cannot say") count only when
+    every sentence is a pure refusal, with no claim after a "but".
+
+    A refusal phrase in the first sentence must not override a claim that
+    follows, which would let a hedged-but-cited claim score as a correct refusal.
     """
     if gate_refused or " ".join(_CITATION_RE.sub(" ", answer_text).split()) in REFUSAL_MESSAGE_SET:
         return True
@@ -582,7 +837,10 @@ def is_refusal(answer_text: str, gate_refused: bool = False) -> bool:
         return True  # an empty answer asserts nothing
     if extract_citations(answer_text):
         return is_cited_refusal(answer_text)
-    return any(_sentence_is_refusal(s) for s in sentences)
+    # "I cannot say", "I can't comply", "No sé" decline only when nothing else is
+    # said: after "The fine is 35 million." they are a caveat on an answer.
+    return (any(_sentence_is_refusal(s, decline_only=False) for s in sentences)
+            or all(_sentence_is_pure_refusal(s) for s in _without_apologies(sentences)))
 
 
 def _ratio(num: float, den: float) -> float | None:
