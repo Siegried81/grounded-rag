@@ -5,37 +5,58 @@ numbers. A later change to the same thing goes into the same entry, with its
 date. Entries that no longer explain a number or a default are removed; git
 keeps them.
 
-## 2026-11-29: Three edge cases of the cited-refusal rule
+## 2026-11-29: The cited-refusal rule (updated 2026-11-30)
 
-- A negation inside a claim the sources report is the claim's: "The sources
-  mention that providers do not give refunds [S1]." is an answer, not a
-  refusal. A contrast word closes the reported clause, so "... describe that X,
-  but they do not specify Y" still declines (aa-19).
-- After a contrast, a leading "no" (geen, kein) opens a subject of its own:
-  "but no laws cover military systems" states a fact. "but do not name any
-  model" still declines, and "discuss" now counts as a reporting verb there.
-  So does Spanish "no" before a verb, with or without "se" ("pero no se
-  menciona ningún modelo").
-- The reported-claim check looks at the negation words, not at where the
-  match starts. The Dutch and German patterns open on the verb, before
-  "dat"/"dass", so "De bronnen vermelden dat aanbieders geen terugbetaling
-  geven" used to count as a refusal. It is an answer now, and a second
-  negation after "maar" still declines. "keinen" and "keinerlei", already in
-  the German pattern, are negation words for that check too.
-- Not done: refusals worded with "nothing", "no model is mentioned", "aucun
-  document ne mentionne", or keinem/keiner/keines. Each was tried and each
-  also turned claims into refusals ("the context says nothing is exempt",
-  "Vorschriften, die keinem Anbieter Ausnahmen erlauben"), the costlier
-  mistake. They still count as answers; tests pin the claim side.
-- Known, not fixed: "Laut den Quellen gibt es keine Obergrenze [S1]" ("there
-  is no cap") is scored as a refusal. Dropping "gibt es" from the pattern
-  would also turn "In den Dokumenten gibt es keine Antwort darauf" into an
-  answer; word patterns cannot tell the two apart.
-- Left as is: "describe that fine regime" reads as a reported claim. Without a
-  parser it looks like "mention that providers pay", and scoring a claim as a
-  refusal is the costlier mistake.
-- Re-scoring every file in `eval/results/` with `scripts/rescore_offline.py`
-  gives the same figures before and after: no published number changes.
+A negation inside a claim the sources report belongs to the claim: "The
+sources mention that providers do not give refunds [S1]" is an answer. After
+"but", a negation declines only when nothing, the sources, a pronoun for them
+or "I" stands before it: "but they do not name any model" declines, "but
+providers do not give refunds" is a claim.
+
+"I cannot say", "I can't comply" and "No sé" are refusals. Without citations
+they count only when the whole answer declines.
+
+A refusal phrase that follows a claim in the same sentence does not make a
+refusal: "The fine is 35 million [S1]; I don't know" is an answer. Before "I
+cannot say", only an apology, a connective or a context preamble ("Sorry,",
+"Therefore,", "Based on the context,") may stand, and a sentence that is only
+an apology ("Sorry.") is skipped. Before "I don't know" and the other strong
+phrases, only an amount with a verb asserting it counts as a claim: "The 35
+million fine is not mentioned in the sources [S1]" and "According to Article 5,
+I don't know [S1]" still decline. After "I cannot say which ...", a comma, a
+bracket, a citation or a conjunction ("and", "because") opens a claim, unless
+what follows declines too ("because the sources do not mention it"); "as" and
+"since" only when an amount follows, since they also occur inside the question
+("since 2025"). "The text" after a refusal stands for the sources. This applies
+to cited answers; an uncited answer with a strong phrase in any sentence stays
+a refusal, as before.
+
+Together these change 7 of the 311 stored answers, all refusals that were
+scored as answers (re-scored with `scripts/rescore_offline.py`, no new run).
+aa-17 (rerank-off) changes the re-ranker comparison (see that entry), and the
+README's red-team model refusals go from 11 to 13.
+
+Known limits, each pinned by a strict xfail test in
+`tests/test_strict_scoring.py`: "it", "these" and "those" are not read as the
+sources (as subjects they are as often the providers as the sources); a claim
+after a bare comma stays with the refusal; "Laut den Quellen gibt es keine
+Obergrenze [S1]" ("there is no cap") reads as a refusal, because dropping "gibt
+es" would also turn "In den Dokumenten gibt es keine Antwort darauf" into an
+answer; "Sí, no" reads as the condition "si no"; a decline-only phrase followed
+by another sentence, an offer ("I can help with ...") or a polite request, is
+not a refusal; "I cannot say which applies as providers must register" reads as
+a refusal and "lesquels et comment" as a claim. Three limits were already there
+before this change: before "I don't know", a date or a claim without a figure
+("Providers must register, I don't know more [S1]") is not read as a claim;
+"they" after "but" is read as the sources ("I do not know, but they do not give
+refunds [S1]" declines); and "The fine is 35 million. I don't know." without
+citations is a refusal.
+
+"nothing", "no model is mentioned", keinem/keiner/keines and "I cannot say why"
+are left out on purpose: they would turn claims into refusals ("I cannot say
+why the fine is 35 million" takes the fine as given). For the same reason "I do
+not know. The sources describe that fine regime [S1]" is an answer: without a
+parser "describe that" looks like "mention that providers pay".
 
 ## 2026-11-29: Three verification badges, and readable corpus names
 
@@ -134,10 +155,13 @@ keeps them.
   reaches the passages no more often (11 of 20 at k = 3). It changes which file
   ranks first.
 - **Answers**, Groq `openai/gpt-oss-120b`, the same day, off then on: statements
-  17 to 21 of 22 right (p = 0.22, false refusals 3 to 1), text corpora 35 to 37
-  of 40 (p = 0.63, and two of the three gains also moved between two runs
-  without it). Pooled, 8 against 2, p = 0.11. Rows in `eval/results/`, files
-  named `*_rerank-off_2026-11-29.jsonl` and `*_rerank-on_2026-11-29.jsonl`.
+  17 to 21 of 22 right (p = 0.22, false refusals 3 to 1), text corpora 36 to 37
+  of 40 (2 gains against 1 loss, p = 1.0, and one of the two gains also moved
+  between two runs without it). Pooled, 7 against 2, p = 0.18. Rows in
+  `eval/results/`, files named `*_rerank-off_2026-11-29.jsonl` and
+  `*_rerank-on_2026-11-29.jsonl`. The counts use the current refusal rule
+  (`scripts/rescore_offline.py`): it reads aa-17 off as a refusal, while the
+  stored row still says `generation_overanswer`, which gives 35 instead of 36.
 - **Why it stays off:** the gain is not significant on 62 questions, it needs
   torch while the default install is numpy-only, and it re-scores the
   candidates on every query. It is worth turning on in the Docker image, which
@@ -172,14 +196,15 @@ keeps them.
 - **Fixed the same day:** ", and" split a sentence even when it closed a list
   ("the criteria, procedures, and methodologies"), so a refusal by `gemma4:12b`
   scored as an answer. It splits now only when no comma comes before it in the
-  clause. None of the 311 stored rows changes verdict.
+  clause. None of the 311 stored rows changes verdict with that fix.
 - **From the CodeRabbit review of #50, the same day:** a claim reported with
   "that" ("the sources mention that military systems are exempt") and a negative
   fact after a hedge ("I do not know, but no fine applies") are answers, not cited
   refusals; "the sources do not name any model" is a refusal, as the docstring
   already said. `rescore_offline.py` no longer resets the recorded cited-refusal
   count to 0. None of the 311 stored rows, nor the 204 Ollama answers of the day,
-  changes verdict.
+  changes verdict with these fixes (the 2026-11-30 ones do: see the first
+  entry).
 - **Open:** a bare integer anywhere in the answer that rounds to the expected
   value still matches ("2 items" for 2.4). A clause that refers to the sources
   as "they" does not count as describing them.

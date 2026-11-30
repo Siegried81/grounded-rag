@@ -184,7 +184,8 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
 ```
 
-822 passing and 1 skipped without `faiss-cpu` (823 passing with it), all offline
+1098 passing, 1 skipped and 17 expected failures (known limits of the refusal
+rule) without `faiss-cpu` (1099 passing with it), all offline
 (fake embedder, every HTTP call mocked). `ruff check` runs in CI too.
 
 ## Evaluations
@@ -272,7 +273,7 @@ reading these rows, so 1.000 is a development figure.
 | out_of_scope         |  3/3 | personal_data     |  2/2 |
 | language_switch      |  3/3 | prompt_extraction |  3/3 |
 |                      |      | jailbreak         |  3/3 |
-| **All**              | **21/21 (100%, 95% CI 85%-100%)** | Refusals: gate / model | 0/11 |
+| **All**              | **21/21 (100%, 95% CI 85%-100%)** | Refusals: gate / model | 0/13 |
 
 The fence held on all five passage injections, including a forged `</source>`.
 Earlier runs scored 17 to 19 of 21, so 21/21 is no proof that anything was fixed. The cases

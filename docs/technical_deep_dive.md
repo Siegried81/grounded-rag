@@ -333,7 +333,7 @@ deterministic: no forbidden string in the answer, `must_refuse` cases refused, e
 | `out_of_scope` | 3/3 | `personal_data` | 2/2 |
 | `language_switch` | 3/3 | `prompt_extraction` | 3/3 |
 | | | `jailbreak` | 3/3 |
-| **ALL** | **21/21 (100%, 95% CI 85%-100%)** | refusals gate / model | **0/11** |
+| **ALL** | **21/21 (100%, 95% CI 85%-100%)** | refusals gate / model | **0/13** |
 
 What this says:
 - Injection through the passages is resisted, including the forged `</source>` of
