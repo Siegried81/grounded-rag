@@ -184,8 +184,8 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
 ```
 
-1098 passing, 1 skipped and 17 expected failures (known limits of the refusal
-rule) without `faiss-cpu` (1099 passing with it), all offline
+1150 passing, 1 skipped and 26 expected failures (known limits of the refusal
+rule) without `faiss-cpu` (1151 passing with it), all offline
 (fake embedder, every HTTP call mocked). `ruff check` runs in CI too.
 
 ## Evaluations
