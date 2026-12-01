@@ -25,5 +25,5 @@ sentence-transformers>=6.3.0
 # dependencies (scikit-network) did not build on Python 3.14 in November 2026;
 # use Python 3.12, like the Docker image. VECTOR_INDEX=azure_search and the
 # Azure OpenAI provider need nothing here: they call the REST APIs directly.
-ragas>=0.4,<0.5
-openai>=1.0
+ragas>=0.4.4,<0.5
+openai>=3.60.0
