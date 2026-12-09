@@ -26,6 +26,10 @@ with empty values. A credential that appears in this repository's history is a
 vulnerability in its own right: report it the same way, and it will be revoked, not
 just deleted.
 
+`.pre-commit-config.yaml` runs gitleaks on each commit once the hook is installed,
+and a key in the staged diff then blocks the commit. Install it once per clone, after
+the dev requirements: `pre-commit install`. CI does not run gitleaks.
+
 Keys the code reads: `GROQ_API_KEY*`, `OPENROUTER_API_KEY`, `HF_TOKEN`,
 `HOSTED_EMBED_API_KEY`, `QDRANT_API_KEY`, `AZURE_OPENAI_API_KEY`,
 `AZURE_SEARCH_API_KEY` (an admin key). None is needed with a local Ollama.

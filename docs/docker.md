@@ -114,8 +114,9 @@ too; Docker Desktop provides it natively.
   inherit write access.
 - **`.dockerignore`**: excludes `.env`, `.venv`, `index/`, `cache/`, `logs/`, `.git`,
   `__pycache__`, `web/node_modules/`, `data/filings/raw/` and the private working
-  files git ignores (`_build/`, loose `.txt` notes and `.docx` files; the
-  requirements lists are excepted). Keys never enter the image or the build context,
+  files git ignores: `.docx` files anywhere, `_build/` and loose `.txt` notes at
+  the root only, since the corpora below `data/` are `.txt` too (the requirements
+  lists are excepted). Keys never enter the image or the build context,
   indexes are runtime state, and an image built from a local checkout holds the same
   files as the one CI builds. The test tools stay out too: the image installs
   `requirements.lock`, not `requirements-dev.txt`.

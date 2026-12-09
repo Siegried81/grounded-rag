@@ -38,7 +38,15 @@ that volume over; this deletes every pulled model, so pull them again afterwards
 ```bash
 kubectl delete deploy/rag-ollama pvc/rag-ollama-models
 kubectl apply -f grounded-rag.yaml
+kubectl rollout status deploy/rag-ollama
+kubectl exec deploy/rag-ollama -- ollama pull nomic-embed-text   # the embedder
+kubectl exec deploy/rag-ollama -- ollama pull gemma4:12b         # OLLAMA_LLM_MODEL, if you generate locally
+kubectl exec deploy/rag-ollama -- ollama list                    # both listed before sending traffic
 ```
+
+The indexes live on `rag-index` and survive this. Until the generation model is
+back, a question either fails or, with `LLM_FALLBACK` on and a hosted key set, goes
+with its passages to the next provider in the fallback order.
 
 ## Run it locally with kind
 

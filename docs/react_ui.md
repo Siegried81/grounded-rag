@@ -117,9 +117,10 @@ subfolder the indexer skips) returns 404 rather than a file. Documents longer th
   `embedding` covers any failure of retrieval itself; with `VECTOR_INDEX=qdrant` or
   `azure_search` its hint also names the vector index as a possible cause. `index`
   means the corpus was indexed with another embedding model than the configured one
-  (`IndexMismatchError`): re-run `ingest`. These failures return HTTP 200 with the
-  passages still included (none for `index`), as in the Streamlit app. Invalid input
-  returns 422, and an unknown corpus returns 404.
+  (`IndexMismatchError`): re-run `ingest`. These failures return HTTP 200, as in
+  the Streamlit app. Only an `llm` error keeps the retrieved passages; `embedding`
+  and `index` come with an empty `sources` list, since retrieval itself failed.
+  Invalid input returns 422, and an unknown corpus returns 404.
 
 `POST /api/ask/stream` returns the same thing as server-sent events. Retrieval, the
 refusal gate and every error path are shared with `/api/ask`, so a refusal or a
@@ -127,9 +128,12 @@ retrieval error is a single `done` event; 422 and 404 are plain JSON errors sent
 before any event. The `delta` events are the model's raw text, for display only:
 citations are normalised and the answer verified once it is complete, so the `done`
 payload is what `/api/ask` returns for the same request, and the client replaces
-what it streamed with it. A failure after some text was streamed ends with `done`
-carrying an `llm` error and the passages. The UI uses the streamed endpoint only
-when `stream_answers` (`STREAM_ANSWERS`, default `true`) is set.
+what it streamed with it. One exception: a provider failing after some text was
+streamed ends with `done` carrying an `llm` error and the passages, with no switch
+to the next provider (the reader has already seen the first one's words), where
+`/api/ask`, with `LLM_FALLBACK` on, would return the next provider's answer. The UI
+uses the streamed endpoint only when `stream_answers` (`STREAM_ANSWERS`, default
+`true`) is set.
 
 ## What the page shows
 
