@@ -35,7 +35,7 @@ _build/
 Dockerfile
 docker-compose.yml
 .dockerignore
-# The raw SEC submission (9.5 MB, data/filings/raw/) is provenance only: the
+# The raw SEC submission (9.4 MB, data/filings/raw/) is provenance only: the
 # indexes are built from data/filings_sections/ and data/filings_statements/,
 # never from this file.
 data/filings/raw/

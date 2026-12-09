@@ -2,9 +2,14 @@
 # Install next to the runtime requirements:
 #   pip install -r requirements.txt -r requirements-dev.txt
 # pytest and httpx (what FastAPI's TestClient needs): the test suite, run by CI.
+# pyyaml: tests/test_k8s_security.py reads the k8s manifests.
+# faiss-cpu: tests/test_ann.py checks the faiss index against exact search; at run
+# time it stays optional (requirements-optional.txt).
 # ruff: the lint step of CI.
 # debugpy: VS Code debugger, used by docker-compose.debug.yml.
 pytest>=9.2.0
 httpx>=0.29.0
+pyyaml>=6.0.3
+faiss-cpu>=1.16.0
 ruff>=0.17.6
 debugpy>=1.8.22,<2

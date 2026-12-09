@@ -7,8 +7,8 @@
 #   code only rebuilds the last, cheap layer instead of reinstalling packages.
 #   It pins every runtime package (and its dependencies) to the versions CI
 #   tests; requirements.txt stays the readable list of what is supported.
-#   pytest, httpx, ruff and debugpy are in requirements-dev.txt, which the image
-#   never installs.
+#   pytest, httpx, pyyaml, ruff and debugpy are in requirements-dev.txt,
+#   which the image never installs.
 # - The app runs as an unprivileged user: a compromised dependency or a prompt
 #   gone wrong cannot write outside the folders that user owns.
 # - Secrets (.env), the local venv, built indexes, caches and logs are excluded
@@ -26,8 +26,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # Dependency layer: cached until requirements.lock changes.
+# The pip bundled with python:3.12-slim lags behind and carries known CVEs, and
+# it stays in the final image, so it is replaced by a pinned release first.
+# Pinned rather than "latest" so two builds of the same commit stay identical;
+# tests/test_dockerfile.py keeps the pin in place.
 COPY requirements.lock .
-RUN pip install -r requirements.lock
+RUN pip install "pip==26.3" \
+    && pip install -r requirements.lock
 
 # Non-root user. index/ and logs/ are created and owned by it so the named
 # volumes mounted there inherit that ownership on first use.

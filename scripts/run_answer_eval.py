@@ -188,7 +188,7 @@ def evaluate_item(item: dict, corpus: str, store, bm25, embedder, k: int, mode: 
     # lexical grounding it never changes (None unless NLI_CHECK=true). Computed
     # only for answered rows: a refusal cites nothing, so there is nothing to
     # entail. This is what lets the answer eval measure NLI against the key-fact
-    # and judge verdicts (docs §8.2, §14).
+    # and judge verdicts (docs §8.2, §12).
     row["nli"] = None if answer.refused else nli_summary(answer.text, answer.sources)
     # The best dense cosine, which is what the gate compared with the threshold;
     # retrieved[0] is the first passage after fusion and MMR, often a lower one.

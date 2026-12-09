@@ -17,9 +17,7 @@
 
 Retrieval-augmented question answering where every claim cites a passage you can read, or the assistant refuses. Hybrid BM25 + dense retrieval, citation and figure verification, Streamlit and FastAPI UIs. The corpora are the EU AI Act and Apple's FY2025 10-K (`ai_act_sections`, `filings_sections`, `filings_statements`); ingest each one you need.
 
-Images from this repository:
-
-- `grounded-rag`: Streamlit UI on 8501; same image runs the API on 8002
+The image runs the Streamlit UI on 8501 by default and the API on 8002 with another command.
 
 ## How to use this image
 
@@ -34,8 +32,8 @@ docker run --rm -v rag_index:/app/index -e GROQ_API_KEY=... siegried/grounded-ra
 
 ## Environment variables
 
-None are required to start the UI. Secrets are **never** baked into the image: pass
-them at run time with `-e NAME=value` or `--env-file .env` (see `.env.example` in the repo).
+None are required to start the UI. Secrets are never baked into the image: pass them
+at run time with `-e NAME=value` or `--env-file .env` (see `.env.example` in the repo).
 
 | Variable | Purpose |
 |---|---|
@@ -55,6 +53,5 @@ them at run time with `-e NAME=value` or `--env-file .env` (see `.env.example` i
 
 ## License
 
-See the LICENSE file in the source repository, if any. As with every image, it is
-your responsibility to check that your use complies with the licenses of the
-software it contains.
+See the LICENSE file in the source repository, if any. Check that your use complies
+with the licenses of the software the image contains.

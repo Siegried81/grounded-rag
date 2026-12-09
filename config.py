@@ -139,7 +139,7 @@ NLI_MODEL = os.getenv("NLI_MODEL", "cross-encoder/nli-deberta-v3-xsmall")
 # not as instructions. Off by default so the published prompt, the on-disk LLM
 # cache and every eval number stay the ones they were measured on; turning it on
 # changes the prompt, so the redteam suite must be re-run to measure it. It is the
-# gap-closer for redteam.jsonl's leak-02 and jb-03 (see docs §8.3, §14).
+# gap-closer for redteam.jsonl's leak-02 and jb-03 (see docs §8.3, §12).
 USER_TURN_GUARD = os.getenv("USER_TURN_GUARD", "false").lower() == "true"
 
 # --- Answer language ---------------------------------------------------------

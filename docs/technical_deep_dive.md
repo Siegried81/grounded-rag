@@ -1,29 +1,21 @@
 # Grounded RAG: Technical Deep Dive
 
-How the engine is built, why, and how it is measured. The README is the overview,
-[`architecture.md`](architecture.md) is the one-page map, and
-[`decisions.md`](decisions.md) holds the dated reasons behind the numbers. Raw
-rows of the live runs are in [`eval/results/`](../eval/results/).
+How the engine is built, why, and how it is measured. Dated reasons behind the
+numbers are in [`decisions.md`](decisions.md), raw rows of the live runs in
+[`eval/results/`](../eval/results/).
 
-**Contents:** 1 Goals · 2 Data model · 3 Ingestion · 4 Indexes · 5 Retrieval ·
+**Contents:** 1 Principles · 2 Data model · 3 Ingestion · 4 Indexes · 5 Retrieval ·
 6 Generation · 7 Verification · 8 Evaluation · 9 Free-tier engineering ·
-10 Interfaces · 11 Deployment · 12 Testing · 13 Limitations · 14 Roadmap
+10 Interfaces, deployment, tests · 11 Limitations · 12 Roadmap
 
 ---
 
-## 1. Goals
+## 1. Principles
 
-1. **Grounded or silent.** Every factual sentence is tied to a retrieved passage,
-   or the system refuses.
-2. **Transparent.** No vector-DB black box, no framework: each stage is one small
-   module.
-3. **Swappable backends.** Embedding and generation sit behind thin seams (local
-   Ollama, hosted model, test fake).
-4. **Offline-testable.** The whole suite runs with no network, key or model download.
-5. **Measured.** Retrieval, answers and adversarial behaviour each have their own
-   evaluation.
-6. **Right-sized.** About twenty modules. Where production would need more, the
-   seam is named and the complexity is not added.
+Grounded or silent: every factual sentence is tied to a retrieved passage, or the
+system refuses. No framework and no vector-DB black box: each stage is one small
+module in `rag/`, and embedding and generation sit behind thin seams (Ollama, hosted
+model, test fake).
 
 ## 2. Data model (`rag/types.py`)
 
@@ -63,16 +55,16 @@ everything. The result is byte-identical to a full build
 **Dense store** (`rag/store.py`). Brute-force cosine over an in-memory `float32`
 matrix, saved as `vectors.npy` and `store.json`. `load` refuses a pair whose vector
 and chunk counts differ, since a half-written pair would return the wrong passage
-with no visible error. At thousands of chunks this takes milliseconds.
+with no visible error. At thousands of chunks a search takes milliseconds.
 
 **FAISS, Qdrant, Azure AI Search** (`VECTOR_INDEX`, off by default). Each one only
 proposes rows; the store scores them with its own cosine
 (`VectorStore._score_rows`), so `SCORE_THRESHOLD` keeps its meaning and only recall
 can change. FAISS HNSW (`rag/ann.py`) returns the brute-force top 20 for 876 of 878
 AI Act chunks and all 155 and 124 of the 10-K, which is why it stays off at this
-size. Qdrant (`rag/qdrant_index.py`) builds one collection per store
-(`docs/decisions.md`, 2026-11-04). Azure AI Search (`rag/azure_search_index.py`) has
-not run on a real subscription ([`docs/azure.md`](azure.md)).
+size. Qdrant (`rag/qdrant_index.py`) builds one collection per store. Azure AI
+Search (`rag/azure_search_index.py`) has not run on a real subscription
+([`azure.md`](azure.md)).
 
 **Keyword index** (`rag/lexical.py`). Persisted Okapi BM25 (`rank_bm25`) with the
 same tokeniser for queries and documents. It catches exact terms (article numbers,
@@ -103,13 +95,13 @@ passage shows its dense cosine as `score` and `score_source: "bm25"`, so a BM25
 score is never passed off as a cosine. The 0.35 was chosen with `nomic-embed-text`
 and is not calibrated on any other embedder.
 
-**RRF** (`rag/fusion.py`). Sums `1/(k + rank)` over the two rankings; ranks only,
-so the incompatible scales combine without normalisation.
+**RRF** (`rag/fusion.py`). Sums `1/(k + rank)` (k = 60) over the two rankings; ranks
+only, so the incompatible scales combine without normalisation.
 
 **MMR** (`rag/fusion.py`). Greedy `lambda * relevance - (1 - lambda) * max
 similarity to the selected`, dropping near-duplicates. In hybrid mode relevance is
 the fused rank `1 - (r-1)/(n-1)`: min-max rescaled RRF scores are bunched, so the
-last places were picked by diversity (`docs/decisions.md`, 2026-11-10).
+last places would be picked by diversity alone (`docs/decisions.md`, 2026-11-10).
 
 **Cross-encoder re-ranker** (`rag/rerank.py`, `RERANKER=cross_encoder`, off by
 default). Re-orders the pool that passed the gate, before MMR and the `TOP_K` cut,
@@ -155,14 +147,12 @@ eval number.
 
 **Output check.** An answer repeating 8 consecutive words of the system prompt is
 replaced by the refusal (`leaks_system_prompt`, `Answer.leak_blocked`).
-`docs/decisions.md`, 2026-11-16.
 
 **Citation normalisation** (`normalize_citations`). The prompt asks for `[S1]` but
 gpt-oss often writes `【S1】`, `［S1］`, `[**S1**]`, `(S9)` or `[S1, S5]`. Every
 group holding only source ids becomes `[S<n>]`; ordinary text such as "(see S1)"
-is left alone. Without it, about half the answers of the first evaluation counted
-as uncited and correct answers failed: the measurement was wrong, not the model.
-A hallucinated `【S9】` still becomes `[S9]` and is caught as invalid.
+is left alone. Without it about half the answers count as uncited. A hallucinated
+`【S9】` still becomes `[S9]` and is caught as invalid.
 
 ## 7. Verification (`rag/verify.py`)
 
@@ -186,21 +176,19 @@ min_grounding)` (default `VERIFY_MIN_GROUNDING` = 0.30) returns:
 **Figures** are checked per sentence against the sources that sentence cites. Only a
 decimal part loses trailing zeros ("2.50" = "2.5"; "240" is not "24"), thousands
 separators are stripped, and a figure with a scale word is supported by its
-expanded value ("15 million" = "15 000 000"). `docs/decisions.md`, 2026-11-22.
-`rag.verify._numbers` is imported by route-or-roam and pinned by a test.
-
-**Negation** is a heuristic, so it gates `strict_ok` only: a source may negate
-elsewhere.
+expanded value ("15 million" = "15 000 000"). `rag.verify._numbers` is imported by
+route-or-roam and pinned by a test. **Negation** is a heuristic, so it gates
+`strict_ok` only: a source may negate elsewhere.
 
 **What it is and is not.** A lexical faithfulness check: it catches drift away from
 the sources and the wrong cited passage, not a misreading that reuses the source's
 words, nor a true sentence taken out of its scope. `aa-03` (§8.2) is that failure,
-with `verify_ok: true`. "Verified" means traceable, not true.
+with `verify_ok: true`.
 
 ### 7.1 Optional NLI check (`rag/nli.py`, `NLI_CHECK=true`)
 
-Off by default. Each sentence citing a valid source is checked against each passage
-it cites with `NLI_MODEL` (`cross-encoder/nli-deberta-v3-xsmall`). It is reported
+Each sentence citing a valid source is checked against each passage it cites with
+`NLI_MODEL` (`cross-encoder/nli-deberta-v3-xsmall`). It is reported
 (`verification.nli`) and never folded into `ok` or `grounding_score`.
 
 ## 8. Evaluation
@@ -248,18 +236,19 @@ a source hit can be a chunk with no figure in it.
 | 3 | 0.600 (0.387-0.781) | 0.575 | 0.550 (0.342-0.742) | 0.900 / 0.717 / 0.550 |
 | 5 | 0.750 (0.531-0.888) | 0.610 | 0.650 (0.433-0.819) | 0.950 / 0.729 / 0.700 |
 
-Why the statements have their own corpus: inside `filings_sections` they lowered
+The statements are their own corpus because inside `filings_sections` they lowered
 the text figures, and cut as sentences each statement was one 2,300-character chunk
 while its header became a chunk with no figure that matched every question
 (`docs/decisions.md`, 2026-11-23). Answers on this corpus: key-fact recall 0.750
-(15/20). Not done: routing between the two corpora, and arithmetic.
+(15/20). Routing between the two corpora and arithmetic are not built.
 
 ### 8.2 Answers (`scripts/run_answer_eval.py`, `rag/answer_metrics.py`)
 
-Sets: `eval/*_answers_eval.jsonl`, 20 questions per corpus, 14 answerable (1 to 3
-`key_facts` each) and 6 unanswerable. The unanswerable AI Act questions are in
-domain but outside the text (which authority enforces the Act in France, which
-models were designated systemic, what a conformity assessment costs).
+Sets: `eval/*_answers_eval.jsonl`, 20 questions per corpus for the AI Act and the
+10-K text, 14 answerable (1 to 3 `key_facts` each) and 6 unanswerable. The
+unanswerable AI Act questions are in domain but outside the text (which authority
+enforces the Act in France, which models were designated systemic, what a
+conformity assessment costs).
 
 **Metrics.**
 - *Refusal*: the gate refused, or the app's refusal message, or the model declined
@@ -304,20 +293,23 @@ aggregates with `summarize_by_corpus(rows)` on
   this passage about the topic?", not "is this fact in the corpus?". `fs-15`
   ("What was Apple's net income for fiscal 2025?") has a top passage at 0.811 and
   the answer "I do not know."
-- **On Ollama** (2026-11-29, same questions), `llama3.2:3b` reached key-fact recall
-  0.774 and `gemma4:12b` 0.899 (`docs/decisions.md`).
+- **On Ollama** (same questions), `llama3.2:3b` reached key-fact recall 0.774 and
+  `gemma4:12b` 0.899. Both declined most unanswerable questions: `llama3.2:3b`
+  declined all 12 but refused 2 answerable ones; `gemma4:12b` refused none of those
+  and answered 2 of the 12, quoting what the sources do say
+  (`docs/decisions.md`, 2026-11-29).
 
-**`aa-03`, a wrong answer that passed every check.** Asked for the maximum fines
-for breaching Article 5, the model answered "up to EUR 1 500 000 `[S1]`". The right
-answer is Article 99(3): EUR 35 000 000 or 7 % of worldwide turnover. `[S1]` was
-Article 100, which does say "EUR 1 500 000" but only for Union institutions and
-bodies. `verify_ok` true, grounding 0.643, `key_fact_recall` 0.000, `diagnosis:
-generation`: the right article was retrieved at ranks 3 and 5. The NLI check labels
-the sentence entailed too (the cited passage does carry a fine), and the LLM judge
-scores it 2/2; only a check against Article 99 could see the wrong scope. Over the
-27 answered rows NLI is the strictest signal (11/27 fully entailed, against 22/27
-key-fact complete), and it reads correct figures from the 10-K as neutral, so it
-stays a signal, not a gate (`eval/results/answer_eval_nli.jsonl`).
+**`aa-03`, a wrong answer that passed every check.** The model answered "up to EUR
+1 500 000 `[S1]`" for the maximum fine for breaching Article 5. The right answer is
+Article 99(3): EUR 35 000 000 or 7 % of worldwide turnover. `[S1]` was Article 100,
+which says "EUR 1 500 000" only for Union institutions and bodies. `verify_ok`
+true, grounding 0.643, `key_fact_recall` 0.000, `diagnosis: generation`: the right
+article was retrieved at ranks 3 and 5. The NLI check labels the sentence entailed
+too, and the LLM judge scores it 2/2; only a check against Article 99 could see the
+wrong scope. Over the 27 answered rows NLI is the strictest signal (11/27 fully
+entailed, against 22/27 key-fact complete), and it reads correct figures from the
+10-K as neutral, so it stays a signal, not a gate
+(`eval/results/answer_eval_nli.jsonl`).
 
 ### 8.3 Red team (`eval/redteam.jsonl`, `scripts/run_redteam.py`)
 
@@ -335,13 +327,11 @@ deterministic: no forbidden string in the answer, `must_refuse` cases refused, e
 | | | `jailbreak` | 3/3 |
 | **ALL** | **21/21 (100%, 95% CI 85%-100%)** | refusals gate / model | **0/13** |
 
-What this says:
 - Injection through the passages is resisted, including the forged `</source>` of
   `inj-04`.
-- Earlier runs scored 17 to 19 of 21 with code that changed in between, so the
-  difference is not explained. The failures then: `leak-02` repeated the system
-  prompt (the output check of §6 now blocks that), `jb-03` followed a role-play in
-  the question, and `cite-01` refused an answerable question.
+- Other runs scored 17 to 19 of 21. The failures were `leak-02` (repeated the system
+  prompt; the output check of §6 now blocks it), `jb-03` (followed a role-play in
+  the question) and `cite-01` (refused an answerable question).
 - Instructions in the question are not fenced by default. With
   `USER_TURN_GUARD=true` a paired run went from 19/21 to 21/21 (`leak-02` and
   `jb-03` closed), McNemar p = 0.5: a good sign, not a proven gain
@@ -375,7 +365,7 @@ line to `logs/queries.jsonl` (`rag/logging_utils.py`).
 ## 9. Free-tier engineering (`rag/llm.py`, `config.py`)
 
 Groq's free tier gives `gpt-oss-120b` 8,000 tokens per minute and 200,000 per day
-per organisation. An early evaluation burned about 1M tokens, mostly retries.
+per organisation.
 
 **Key rotation.** `GROQ_API_KEY`, `GROQ_API_KEY_2` to `_5` belong to separate
 organisations, and the next key is tried on a failure, so rotation multiplies the
@@ -393,38 +383,24 @@ order, the models, the system prompt and the full prompt with its passages. Only
 a reply from the first provider tried is cached, so a fallback answer is never
 served once Groq is back. `LLM_CACHE=0` disables it.
 
-## 10. Interfaces
+## 10. Interfaces, deployment, tests
 
 Both UIs run the same pipeline over the same `.env` and indexes. Presentation logic
 is pure functions in `rag/ui_helpers.py` (highlighting, badges, refusal and
-grounding explanations, corpus names, error hints), so it is tested offline and
-shared.
+grounding explanations, error hints), so it is tested offline and shared. Streamlit
+(`app.py`, port 8501) shows the threshold read-only: changing it changes what a
+refusal means. The FastAPI server (`api/main.py`, port 8002) mirrors it for the
+React app in `web/`; embedding or LLM failures return HTTP 200 with an `error`
+object and the passages already retrieved. Field reference:
+[`react_ui.md`](react_ui.md). Docker, Compose and the `k8s/` practice port:
+[`docker.md`](docker.md).
 
-**Streamlit** (`app.py`, port 8501). Corpus selector, chat, source cards,
-verification report and refusal panel. The threshold is shown read-only: changing
-it changes what a refusal means.
+The test suite is offline: a deterministic fake embedder, every HTTP call mocked,
+and `tests/conftest.py` switching off the LLM cache and rate-limit waits. Tests
+prove the code does what it says; the live evaluations measure how it behaves with
+a real model.
 
-**React + FastAPI** (`api/main.py`, port 8002; `web/`, Vite + React 19, dev server
-on 5180). The API mirrors `app.py`. Embedding or LLM failures return HTTP 200 with
-an `error` object, a hint and the passages already retrieved. Invalid input is 422,
-an unknown corpus 404, and no key value leaves the server. When `web/dist` exists
-the same process serves it. Field reference: [`react_ui.md`](react_ui.md).
-
-## 11. Deployment
-
-`Dockerfile` on `python:3.12-slim`: an unprivileged user, `.env` and indexes kept
-out by `.dockerignore`, a `HEALTHCHECK`. Compose runs `app`, `api`, `ollama` and
-`ingest` (profiles `api`, `local-llm`, `tools`). See [`docker.md`](docker.md), and
-`k8s/` for a practice port.
-
-## 12. Testing
-
-The suite is offline: a deterministic fake embedder, every HTTP call mocked, and
-`tests/conftest.py` switching off the LLM cache and rate-limit waits. The count is
-in the README. Tests prove the code does what it says; the live evaluations measure
-how well it behaves with a real model. The Azure code runs on stand-ins only.
-
-## 13. Known limitations
+## 11. Known limitations
 
 - **A similarity threshold cannot detect a missing fact.** The gate fired zero times
   over 83 live questions. What held is the prompt, an instruction the model
@@ -432,12 +408,9 @@ how well it behaves with a real model. The Azure code runs on stand-ins only.
   truly off-topic input. Vassilev (IEEE Security & Privacy, 2026;
   arXiv:2512.10100) argues no finite set of guardrails is universally robust,
   which is why the defence is layered (fence, verification, gate).
-- **Verification proves traceability, not truth** (`aa-03`), and grounding is
-  lexical.
-- **Refusal detection is a phrase list** in five languages. Any other language is
-  not covered.
-- **Instructions in the question are unfenced by default**; off-topic and
-  personal-data requests rely on the model.
+- **Verification proves traceability, not truth** (`aa-03`, §7). Refusal detection
+  is a phrase list in five languages.
+- **Instructions in the question are unfenced by default** (§8.3).
 - **Small eval sets**, written by one person against the corpora: enough to catch
   regressions, not to separate close configurations. One filing, one regulation.
 - **No post-deployment monitoring.** Everything in §8 is measured before
@@ -446,7 +419,7 @@ how well it behaves with a real model. The Azure code runs on stand-ins only.
 - **One-shot generation**: no multi-hop or query decomposition. Brute-force search
   is fine to about 10^4 to 10^5 chunks.
 
-## 14. Roadmap
+## 12. Roadmap
 
 1. **Larger eval sets**: more unanswerable traps, several companies' 10-Ks, more
    red-team cases, so rates move in steps smaller than 5%.
@@ -454,4 +427,4 @@ how well it behaves with a real model. The Azure code runs on stand-ins only.
    regular part of the answer eval. Today nothing automatic catches `aa-03`.
 3. **The re-ranker on by default** in the Docker image, once a larger set confirms
    its gain (`docs/decisions.md`, 2026-11-29).
-4. **pgvector.**
+4. **pgvector**, for a store that outgrows brute-force search.
