@@ -272,16 +272,36 @@ spec:
       labels:
         app: rag-ollama
     spec:
+      # The ollama image runs as root and keeps its key and models in
+      # $HOME/.ollama, so the pod picks an unprivileged uid and moves HOME to a
+      # path that user can reach. fsGroup makes the models PVC writable by it on
+      # volume types that support ownership changes; OnRootMismatch re-owns a
+      # volume filled while ollama still ran as root once, not on every start.
+      # kind's local-path volumes are hostPath, which the kubelet never re-owns:
+      # a fresh one is world-writable, an old root-owned one is not (k8s/README.md).
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: ollama
           # Pinned to the Ollama release the project runs locally, so a pull never
           # changes the model server under a deployment.
           image: ollama/ollama:0.40.18
+          env:
+            - name: HOME
+              value: /home/ollama
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 11434
           volumeMounts:
             - name: models
-              mountPath: /root/.ollama
+              mountPath: /home/ollama/.ollama
       volumes:
         - name: models
           persistentVolumeClaim:

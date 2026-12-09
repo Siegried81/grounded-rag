@@ -4,7 +4,7 @@ Most tests install a small stand-in `faiss` module, so the wiring is checked on
 every machine: the backend is only used when VECTOR_INDEX=faiss, the graph only
 proposes rows and the store scores them with its own cosine, a missing package
 is a clear error, and the default path never imports faiss. One test runs the
-real library when it is installed and is skipped otherwise.
+real library; faiss-cpu is in requirements-dev.txt, so it always runs.
 """
 
 import sys
@@ -128,7 +128,6 @@ def test_missing_faiss_is_a_clear_error(monkeypatch):
 
 
 def test_real_faiss_recall_and_exact_scores(monkeypatch):
-    pytest.importorskip("faiss")
     store, vecs = _store(n=3000, dim=32, seed=1)
     rng = np.random.default_rng(2)
     queries = rng.normal(size=(50, 32)).astype(np.float32)
