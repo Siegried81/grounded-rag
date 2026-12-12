@@ -40,7 +40,17 @@ that volume over; this deletes every pulled model, so pull them again afterwards
 ```bash
 kubectl delete deploy/rag-ollama pvc/rag-ollama-models
 kubectl apply -f grounded-rag.yaml
+kubectl rollout status deploy/rag-ollama
+kubectl exec deploy/rag-ollama -- ollama pull nomic-embed-text   # the default embedder; skip if EMBED_PROVIDER is hosted
+kubectl exec deploy/rag-ollama -- ollama pull gemma4:12b         # your OLLAMA_LLM_MODEL (llama3.2:3b on a CPU-only host), if you generate locally
+kubectl exec deploy/rag-ollama -- ollama list                    # both listed before sending traffic
 ```
+
+The indexes live on `rag-index` and survive this. With the default Ollama embedder,
+every question fails at retrieval with an `embedding` error until it is back, and no
+fallback applies. Until the generation model is back, a question either fails or,
+with `LLM_FALLBACK` on and a hosted key set, goes with its passages to the next
+provider in the fallback order.
 
 ## Run it locally with kind
 
