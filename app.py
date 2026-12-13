@@ -13,6 +13,8 @@ is unit-tested without a Streamlit runtime.
 from __future__ import annotations
 
 import html
+import logging
+import threading
 import time
 
 import streamlit as st
@@ -23,7 +25,9 @@ from rag.answer import answer_question, stream_answer
 from rag.embed import get_embedder
 from rag.ingest import document_paths, ensure_index, read_document
 from rag.lexical import BM25Index
+from rag.logging_utils import log_query
 from rag.nli import nli_summary
+from rag.rate_limit import allow
 from rag.retrieve import IndexMismatchError, retrieve
 from rag.store import VectorStore
 from rag.verify import extract_citations, verify_answer
@@ -124,6 +128,28 @@ def load_document(corpus: str, source: str) -> str | None:
         if path.name == source:
             return read_document(path)
     return None
+
+
+log = logging.getLogger(__name__)
+
+
+@st.cache_resource
+def _rate_store() -> tuple[dict, threading.Lock]:
+    """Ask timestamps per client IP and their lock, shared by every session of the process."""
+    return {}, threading.Lock()
+
+
+def ask_allowed(ip: str) -> bool:
+    """Apply ASK_RATE_LIMIT_PER_MINUTE to Streamlit asks, per client IP, as the API does.
+
+    The store is process-wide, so a reload or a new tab does not reset a
+    caller's count the way session_state would. Without a client IP (local
+    runs, some proxies) every caller shares one bucket, which still caps the
+    spend on the LLM keys.
+    """
+    hits, lock = _rate_store()
+    with lock:
+        return allow(hits, ip, config.ASK_RATE_LIMIT_PER_MINUTE, time.monotonic())
 
 
 def render_header(corpus: str, mode: str) -> None:
@@ -346,7 +372,8 @@ def render_assistant(msg: dict) -> None:
     st.caption(timing)
 
 
-def run_question(question: str, store, bm25, embedder, settings: dict, on_delta=None) -> dict:
+def run_question(question: str, store, bm25, embedder, settings: dict, on_delta=None,
+                 corpus: str = "") -> dict:
     """Retrieve, answer and verify one question; turn failures into messages.
 
     Retrieval and generation are timed separately because they fail and slow down
@@ -358,6 +385,9 @@ def run_question(question: str, store, bm25, embedder, settings: dict, on_delta=
     passed to it as it arrives, for display. The returned message is the same as
     without it, because the answer kept and verified is the complete text,
     normalised once the stream has ended (see answer.stream_answer).
+
+    The question is embedded once: the same vector serves retrieval, the
+    refusal's closest passages and the query log (`logs/queries.jsonl`).
     """
     # The explanations are generated here, so they follow the answer language: the
     # app has no separate interface-language setting.
@@ -366,9 +396,10 @@ def run_question(question: str, store, bm25, embedder, settings: dict, on_delta=
            "sources": [], "closest": [], "report": None, "t_answer": None, "ui_lang": ui_lang}
     t0 = time.perf_counter()
     try:
+        query_vec = embedder.embed([question])[0]
         retrieved = retrieve(
             question, store, embedder, top_k=settings["top_k"], bm25=bm25,
-            mode=settings["mode"], use_mmr=settings["use_mmr"],
+            mode=settings["mode"], use_mmr=settings["use_mmr"], query_vec=query_vec,
         )
     except IndexMismatchError as exc:  # the index needs re-ingesting, not a running backend
         msg["t_retrieve"] = time.perf_counter() - t0
@@ -380,13 +411,18 @@ def run_question(question: str, store, bm25, embedder, settings: dict, on_delta=
         return msg
     msg["t_retrieve"] = time.perf_counter() - t0
 
+    # The gate's number (best dense cosine), logged for refusals too, as cli.py does.
+    try:
+        closest = store.search(query_vec, settings["top_k"] if not retrieved else 1)
+    except Exception:  # noqa: BLE001 - a remote index may fail here; the answer still stands
+        closest = []
+    best = closest[0].score if closest else None
+    log_query(config.QUERY_LOG_PATH, question=question, corpus=corpus,
+              n_retrieved=len(retrieved), top_score=best, refused=not retrieved)
+
     if not retrieved:
         msg["refused"] = True
-        try:
-            msg["closest"] = store.search(embedder.embed([question])[0], settings["top_k"])
-        except Exception:
-            msg["closest"] = []
-        best = msg["closest"][0].score if msg["closest"] else None
+        msg["closest"] = closest
         msg["refusal_reason"] = ui.explain_refusal(best, config.SCORE_THRESHOLD, lang=ui_lang)
         return msg
 
@@ -452,15 +488,17 @@ def main() -> None:
     if config.AUTO_INGEST:
         # The first visitor after a cold start waits here while the corpora are
         # embedded; the spinner says so instead of looking like a hang. Any
-        # failure (no embedder, wrong key, empty corpus folder) is shown as
-        # text: a traceback would expose the endpoint and give no remedy.
+        # failure (no embedder, wrong key, empty corpus folder) is shown as a
+        # fixed message: the exception text can carry the embedding endpoint's
+        # URL, so it goes to the server log only.
         try:
             with st.spinner("Building the missing indexes (first start only)…"):
                 build_missing_indexes()
-        except Exception as exc:  # noqa: BLE001 - every failure here needs the same remedy
+        except Exception:  # noqa: BLE001 - every failure here needs the same remedy
+            log.exception("AUTO_INGEST index build failed")
             st.title("Grounded RAG assistant")
-            st.error(f"Index build failed: {exc}. Check EMBED_PROVIDER, the HOSTED_EMBED_* "
-                     "settings and AUTO_INGEST.")
+            st.error("Index build failed. Check EMBED_PROVIDER, the HOSTED_EMBED_* "
+                     "settings and AUTO_INGEST; the server log has the details.")
             return
     corpora = indexed_corpora()
     if not corpora:
@@ -482,8 +520,11 @@ def main() -> None:
     # AI-generated content is disclosed to the reader, as in the React UI.
     st.caption("Answers are generated by an AI model from the indexed documents and can be "
                "wrong; check the cited sources.")
-    typed = st.chat_input("Ask a question about this corpus")
+    typed = st.chat_input("Ask a question about this corpus", max_chars=config.MAX_QUESTION_CHARS)
     question = typed or st.session_state.pop("pending_question", None)
+    if question and not ask_allowed(st.context.ip_address or "unknown"):
+        st.warning("Too many questions in the last minute; try again shortly.")
+        question = None
     if not history and not question:
         render_empty_state(corpus, settings["language"])
     if question:
@@ -502,10 +543,13 @@ def main() -> None:
 
             with st.spinner("Retrieving passages and drafting a cited answer..."):
                 msg = run_question(question, store, bm25, embedder, settings,
-                                   on_delta=show if config.STREAM_ANSWERS else None)
+                                   on_delta=show if config.STREAM_ANSWERS else None,
+                                   corpus=corpus)
             live.empty()
             history.append(msg)
             render_assistant(msg)
 
 
-main()
+# Streamlit runs the script as __main__; the guard lets tests import the module.
+if __name__ == "__main__":
+    main()

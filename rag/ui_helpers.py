@@ -190,17 +190,21 @@ def query_terms(question: str) -> list[str]:
 def highlight_terms(text: str, terms: list[str]) -> str:
     """HTML-escape `text` and wrap whole-word, case-insensitive matches in <mark>.
 
-    Escaping first means passage text can never inject markup into the page; the
-    only HTML in the output is the <mark> tags added here.
+    Every piece of passage text is escaped, so it can never inject markup into
+    the page; the only HTML in the output is the <mark> tags added here. Terms
+    are matched on the raw text, not the escaped one, so a term such as "amp"
+    never lands inside the "&amp;" of "R&D".
     """
-    escaped = html.escape(text)
     if not terms:
-        return escaped
-    pattern = re.compile(
-        r"\b(" + "|".join(re.escape(html.escape(t)) for t in terms) + r")\b",
-        re.IGNORECASE,
-    )
-    return pattern.sub(r"<mark>\1</mark>", escaped)
+        return html.escape(text)
+    pattern = re.compile(r"\b(" + "|".join(re.escape(t) for t in terms) + r")\b", re.IGNORECASE)
+    out, last = [], 0
+    for m in pattern.finditer(text):
+        out.append(html.escape(text[last:m.start()]))
+        out.append(f"<mark>{html.escape(m.group(1))}</mark>")
+        last = m.end()
+    out.append(html.escape(text[last:]))
+    return "".join(out)
 
 
 def highlight_and_linkify(text: str, terms: list[str]) -> str:
@@ -509,8 +513,8 @@ def build_limitations(
 ) -> list[str]:
     """Return the specific, honest limitations shown in the sidebar.
 
-    Built from the live settings so the numbers quoted match what the app is
-    actually running, and drawn from the known limitations of the engine.
+    Built from the live settings (thresholds, BM25, the RERANKER switch) so what
+    it says matches what the app is actually running, and drawn from the known limitations of the engine.
     `lang="fr"` returns the same list in French; anything else returns English.
     """
     if lang == "fr":
@@ -528,7 +532,9 @@ def build_limitations(
         "misreading that reuses the same words.",
         "The LLM can still paraphrase a cited passage wrongly; always read the cited "
         "source before relying on a figure or obligation.",
-        "No cross-encoder re-ranker: ordering relies on embeddings"
+        ("A cross-encoder re-ranks the retrieved passages; before it, ordering relies on embeddings"
+         if config.RERANKER == "cross_encoder"
+         else "No cross-encoder re-ranker: ordering relies on embeddings")
         + (", BM25 fusion" if has_bm25 else "")
         + " and MMR diversity.",
         f"The refusal threshold ({threshold:.2f} cosine) was tuned on small evaluation "
@@ -558,7 +564,9 @@ def _build_limitations_fr(threshold: float, min_grounding: float, has_bm25: bool
         "une erreur de lecture subtile qui reprend les mêmes mots.",
         "Le LLM peut encore mal paraphraser un passage cité ; lisez toujours la source citée "
         "avant de vous fier à un chiffre ou à une obligation.",
-        "Pas de re-classement par cross-encoder : l'ordre repose sur les embeddings"
+        ("Un cross-encoder re-classe les passages retrouvés ; avant lui, l'ordre repose sur les embeddings"
+         if config.RERANKER == "cross_encoder"
+         else "Pas de re-classement par cross-encoder : l'ordre repose sur les embeddings")
         + (", la fusion BM25" if has_bm25 else "")
         + " et la diversité MMR.",
         f"Le seuil de refus ({threshold:.2f} cosinus) a été réglé sur de petits jeux "

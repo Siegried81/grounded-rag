@@ -53,7 +53,7 @@ def read_document(path) -> str:
     """
     if path.suffix.lower() == ".pdf":
         return "\n".join(_read_pdf_pages(path))
-    return path.read_text(encoding="utf-8")
+    return path.read_text(encoding="utf-8-sig")  # a BOM would hide a `Context:` line
 
 
 def load_documents(corpus: str) -> list[tuple[str, str]]:
@@ -88,7 +88,7 @@ def _chunk_file(path: Path, corpus: str, chunker: str):
     if path.suffix.lower() == ".pdf":
         # Page-aware so a citation can point to a PDF page.
         return chunk_pages(_read_pdf_pages(path), source, corpus)
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")  # a BOM would hide a `Context:` line
     if not text.strip():
         return []
     if chunker == "char":
@@ -175,7 +175,7 @@ def ingest_corpus(corpus: str, embedder=None, chunker: str | None = None,
     (`reused`, `processed`, `removed`) and the number of chunks that needed a
     vector (`new_chunks`; the embedding cache may still serve them).
     """
-    from rag.cache import EmbeddingCache
+    from rag.cache import EmbeddingCache, atomic_write
     from rag.embed import get_embedder
     from rag.lexical import BM25Index
     from rag.store import VectorStore
@@ -209,8 +209,7 @@ def ingest_corpus(corpus: str, embedder=None, chunker: str | None = None,
         fresh = []
     elif config.USE_EMBED_CACHE:
         cache = EmbeddingCache.load(config.embed_cache_path(corpus))
-        fresh = cache.embed_with_cache(embedder, todo)
-        cache.save()
+        fresh = cache.embed_with_cache(embedder, todo)  # saves, even when a batch fails
     else:
         fresh = embedder.embed(todo)
     fresh_iter = iter(fresh)
@@ -230,7 +229,7 @@ def ingest_corpus(corpus: str, embedder=None, chunker: str | None = None,
         "settings": settings,
         "files": {name: {"sha256": h, "chunks": counts.get(name, 0)} for name, h in hashes.items()},
     }
-    manifest_path(corpus).write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    atomic_write(manifest_path(corpus), json.dumps(manifest, indent=1).encode("utf-8"))
 
     if report is not None:
         report.update(
@@ -246,7 +245,7 @@ def ensure_index(corpus: str, embedder=None) -> bool:
     """Build the index of a corpus only when it is missing; True when it was built.
 
     This is the start-up path of a deployment with no build step and no
-    persistent disk (Streamlit Community Cloud, Render's free plan): the corpora
+    persistent disk (Streamlit Community Cloud, Azure Container Apps scaled to zero): the corpora
     ship with the code, the index does not, and every cold start has to make it
     again. Presence is judged on the vector store's two files, so a half-written
     index from an interrupted start is rebuilt rather than loaded. An index built

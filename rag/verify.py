@@ -81,13 +81,24 @@ _NEGATION_RE = re.compile(
 # two ways, and either is accepted: expanded ("EUR 15 million" against Article
 # 99's "EUR 15 000 000") or as written ("$416,161 million" against a 10-K table
 # stated in millions, "416,161"). \s already covers U+00A0 and U+202F.
+# German and Spanish are listed too, as in answer_metrics: with
+# ANSWER_LANGUAGE=auto the answer follows the question's language. Spanish
+# "mil" alone is left out, since it would read "15 mil millones" as 15 000.
 _SCALES = {
-    "thousand": 10**3, "mille": 10**3, "duizend": 10**3,
-    "million": 10**6, "millions": 10**6, "miljoen": 10**6,
+    "thousand": 10**3, "mille": 10**3, "duizend": 10**3, "tausend": 10**3,
+    "million": 10**6, "millions": 10**6, "miljoen": 10**6, "miljoenen": 10**6,
+    "millionen": 10**6, "mio": 10**6, "millón": 10**6, "millon": 10**6, "millones": 10**6,
     "billion": 10**9, "billions": 10**9, "milliard": 10**9, "milliards": 10**9, "miljard": 10**9,
+    "miljarden": 10**9, "milliarde": 10**9, "milliarden": 10**9, "mrd": 10**9,
+    "mil millones": 10**9,
+    # German "Billion" and Spanish "billón" are 10^12. Singular German "Billion"
+    # is spelled like the English word and stays 10^9.
+    "billionen": 10**12, "billón": 10**12, "billon": 10**12, "billones": 10**12,
 }
 _SCALED_RE = re.compile(
-    r"(\d+(?:[.,]\d+)?)\s*(" + "|".join(sorted(_SCALES, key=len, reverse=True)) + r")\b",
+    r"(\d+(?:[.,]\d+)?)\s*("
+    + "|".join(k.replace(" ", r"\s+") for k in sorted(_SCALES, key=len, reverse=True))
+    + r")\b",
     re.IGNORECASE,
 )
 
@@ -104,7 +115,7 @@ def _figures(text: str) -> list[set[str]]:
     figures = []
     for match in _SCALED_RE.finditer(cleaned):
         written = _normalise_figure(match.group(1))
-        value = Decimal(written) * _SCALES[match.group(2).lower()]
+        value = Decimal(written) * _SCALES[" ".join(match.group(2).lower().split())]
         figures.append({_normalise_figure(format(value.normalize(), "f")), written})
     plain = _SCALED_RE.sub(" ", cleaned)
     figures.extend({_normalise_figure(n)} for n in _NUMBER_RE.findall(plain))

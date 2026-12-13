@@ -89,7 +89,7 @@ def facts_in_passages(item: dict, passages: list[str]) -> bool | None:
         for alt in [fact] if isinstance(fact, str) else fact:
             digits = _UNIT_WORDS.sub("", alt).strip()
             if re.fullmatch(r"[\d,.]+", digits):
-                found = re.search(rf"(?<![\d,.]){re.escape(digits)}(?![\d,]|\.\d)", text) is not None
+                found = re.search(rf"(?<![\d,.]){re.escape(digits)}(?!\d|[,.]\d)", text) is not None
             else:
                 found = key_fact_present(alt, text)
             if found:

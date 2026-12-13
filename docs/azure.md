@@ -144,6 +144,6 @@ bash deploy/azure/provision.sh
 az group delete -n rg-grounded-rag --yes   # stop every cost
 ```
 
-The app scales to zero. Each cold start builds the indexes again, like the Render
-deployment, which takes a few minutes. The image must contain the Azure code, so
+The app scales to zero. Each cold start builds the indexes again, which takes a few
+minutes. The image must contain the Azure code, so
 build and publish it from a commit that has it.

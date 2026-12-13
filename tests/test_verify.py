@@ -261,6 +261,29 @@ def test_a_scale_word_matches_the_spelled_out_figure(answer_figure):
     assert r.unsupported_numbers == []
 
 
+@pytest.mark.parametrize("answer_figure", ["EUR 15 Millionen", "15 millones de euros",
+                                           "EUR 15 Mio.", "15 Mio. EUR"])
+def test_a_german_or_spanish_scale_word_matches_the_spelled_out_figure(answer_figure):
+    # ANSWER_LANGUAGE=auto answers a German or Spanish question in that language.
+    sources = [_src("fines of up to EUR 15 000 000", 1)]
+    r = verify_answer(f"Fines reach {answer_figure} [S1].", sources)
+    assert r.unsupported_numbers == [], answer_figure
+
+
+def test_spanish_mil_millones_is_a_billion_not_a_thousand():
+    sources = [_src("revenue of 15 000 000 000", 1)]
+    assert verify_answer("Revenue was 15 mil millones [S1].", sources).unsupported_numbers == []
+    assert verify_answer("Revenue was 15 mil\u00a0millones [S1].", sources).unsupported_numbers == []
+
+
+@pytest.mark.parametrize("figure", ["2 Billionen Euro", "2 billones de euros", "2 billón"])
+def test_german_and_spanish_billion_words_are_ten_to_the_twelfth(figure):
+    sources = [_src("a market of 2 000 000 000 000", 1)]
+    assert verify_answer(f"It is worth {figure} [S1].", sources).unsupported_numbers == []
+    wrong = [_src("a market of 2 000 000 000", 1)]
+    assert verify_answer(f"It is worth {figure} [S1].", wrong).unsupported_numbers != []
+
+
 def test_a_wrong_scale_is_still_caught():
     sources = [_src("Fines of up to EUR 15 000 000 may be imposed on operators.", 1)]
     r = verify_answer("Fines of up to EUR 15 billion may be imposed on operators [S1].", sources)

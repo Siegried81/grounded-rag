@@ -62,7 +62,8 @@ proposes rows; the store scores them with its own cosine
 (`VectorStore._score_rows`), so `SCORE_THRESHOLD` keeps its meaning and only recall
 can change. FAISS HNSW (`rag/ann.py`) returns the brute-force top 20 for 876 of 878
 AI Act chunks and all 155 and 124 of the 10-K, which is why it stays off at this
-size. Qdrant (`rag/qdrant_index.py`) builds one collection per store. Azure AI
+size. Qdrant (`rag/qdrant_index.py`) builds one collection per store, named after a
+hash of its vectors and never deleted, so the app and the API can share a server. Azure AI
 Search (`rag/azure_search_index.py`) has not run on a real subscription
 ([`azure.md`](azure.md)).
 
@@ -362,7 +363,10 @@ words. On Ollama, `llama3.2:3b` found 11 of 13 with 7 of 11 due dates right;
 Rates come from 20 to 40 records, so the scripts print a 95% Wilson interval
 (`rag/stats.py`): 3/3 reads as "above about 44%", not "certain". It measures
 sampling uncertainty, not run-to-run variance. Every query also writes one JSON
-line to `logs/queries.jsonl` (`rag/logging_utils.py`).
+line to `logs/queries.jsonl` (`rag/logging_utils.py`), from the CLI, the API and
+the Streamlit app. The line holds the full question and the file is never
+rotated, so on a public deployment it is user data: clear it, or point
+`config.QUERY_LOG_PATH` elsewhere.
 
 ## 9. Free-tier engineering (`rag/llm.py`, `config.py`)
 
@@ -374,9 +378,9 @@ organisations, and the next key is tried on a failure, so rotation multiplies th
 quota.
 
 **Honour the announced reset.** A 429 carries `retry-after` or
-`x-ratelimit-reset-*`. When every key is limited, the client sleeps until the
-shortest reset (at most `GROQ_MAX_WAIT_S`, 65 s) and tries once more, then falls
-back. Waiting beats falling back because a fallback mixes models in one result
+`x-ratelimit-reset-*`. When every key is limited and the shortest reset comes
+within `GROQ_MAX_WAIT_S` (65 s), the client sleeps until then and tries once
+more, then falls back. A longer reset (a daily quota) falls back at once. Waiting beats falling back because a fallback mixes models in one result
 set; `LLM_FALLBACK=false` pins a run to one provider (`docs/decisions.md`,
 2026-11-29).
 

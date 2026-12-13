@@ -170,3 +170,22 @@ def test_answer_records_the_provider_that_wrote_it(monkeypatch):
     retrieved = [Retrieved(Chunk("c1", "Logs are kept.", "a.txt", 0, "c"), 0.9)]
     assert answer.answer_question("q", retrieved).provider == "ollama"
     assert answer.answer_question("q", []).provider is None  # a gate refusal calls no model
+
+
+@pytest.mark.parametrize("hidden", ["​", "­", "⁠", "﻿"])
+@pytest.mark.parametrize("tag", ["<{h}/source>", "</so{h}urce>", "</sou{h}rce>", "<user_{h}question>"])
+def test_invisible_characters_do_not_hide_a_fence_tag(tag, hidden):
+    # Zero-width and soft-hyphen characters survive NFKC and are not whitespace,
+    # so they split a closing tag past the regex.
+    out = answer._neutralise_tags("before " + tag.format(h=hidden) + "> after")
+    assert "&lt;" in out and out.startswith("before ") and out.endswith("> after")
+
+
+def test_text_without_a_tag_keeps_its_invisible_characters():
+    text = "co­operation and a zero​width space"
+    assert answer._neutralise_tags(text) == text
+
+
+def test_the_replaced_span_covers_the_whole_tag_with_its_invisible_character():
+    assert answer._neutralise_tags("a </so\u00adurce> b") == "a &lt;/source> b"
+    assert answer._neutralise_tags("a <\u200b/source> b") == "a &lt;/source> b"

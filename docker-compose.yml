@@ -58,7 +58,9 @@ services:
     profiles: ["api"]
     command: ["python", "-m", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8002"]
     ports:
-      - "8002:8002"
+      # Bound to this PC only: /api/ask spends LLM quota and has no guard by
+      # default. Set RAG_API_KEY / ASK_RATE_LIMIT_PER_MINUTE before opening it.
+      - "127.0.0.1:${API_PORT:-8002}:8002"
     restart: unless-stopped
     healthcheck:
       # The image's default healthcheck probes Streamlit on 8501; this one probes the API.
