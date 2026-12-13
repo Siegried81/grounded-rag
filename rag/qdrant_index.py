@@ -13,13 +13,17 @@ it doesn't propose is missing. It can't change the score of one it returns.
 Same invariant as the FAISS backend.
 
 The collection mirrors the store's matrix: point id `i` is row `i` of that
-store's matrix; each store gets its own collection, named
-`<QDRANT_COLLECTION>_<index dir>`, so two stores loaded in one process never
-overwrite each other's points. The collection's vector size is the store's
-dimension, and its distance is DOT (inner product) over unit-length copies of
-the vectors, which is cosine, the same trick as `rag/ann.py`. Vectors are
-upserted lazily on the first search, not in the constructor, so a store that is
-never searched through Qdrant never touches the server.
+store's matrix. Each set of vectors gets its own collection, named
+`<QDRANT_COLLECTION>_<index dir>_<fingerprint>`, where the fingerprint is a
+hash of the vectors. Two stores loaded in one process never overwrite each
+other's points, and neither do two processes (the app and the API, or two
+replicas) that share a server: with the same vectors they share one
+collection, with different ones (an older ingest still loaded) they use two.
+The collection's vector size is the store's dimension, and its distance is DOT
+(inner product) over unit-length copies of the vectors, which is cosine, the
+same trick as `rag/ann.py`. Vectors are upserted lazily on the first search,
+not in the constructor, so a store that is never searched through Qdrant never
+touches the server.
 
 `QDRANT_API_KEY` is sent only when it is set: Qdrant Cloud requires it, and a
 local server started without a key accepts requests that carry none.
@@ -29,6 +33,8 @@ this module must import (and the test suite run) without it.
 """
 
 from __future__ import annotations
+
+import hashlib
 
 import numpy as np
 
@@ -60,8 +66,9 @@ class QdrantIndex:
     On unit vectors, inner product (DOT) is cosine, so the collection searches
     the same similarity the brute-force path ranks by. Point id `i` is row `i`,
     so `candidates()` returns row numbers the caller can score directly. The
-    collection is (re)created and filled on the first search: that keeps it in
-    step with `vectors.npy` rather than being a second artifact that could drift.
+    collection name carries a hash of the vectors and is filled on the first
+    search: it can't drift from `vectors.npy`, because other vectors mean
+    another collection.
     """
 
     def __init__(self, vectors: np.ndarray, url: str | None = None,
@@ -73,18 +80,24 @@ class QdrantIndex:
         self._dim = int(self._unit.shape[1]) if self._unit.ndim == 2 else 0
         self._url = url or config.QDRANT_URL
         self._api_key = api_key or config.QDRANT_API_KEY or None
-        self._collection = collection or config.QDRANT_COLLECTION
+        fingerprint = hashlib.sha256(
+            repr(self._unit.shape).encode() + self._unit.tobytes()
+        ).hexdigest()[:12]
+        self._collection = f"{collection or config.QDRANT_COLLECTION}_{fingerprint}"
         # Reuse the HNSW search beam knob so the two ANN backends widen the beam
         # the same way: passed as SearchParams.hnsw_ef in candidates().
         self._ef_search = ef_search or config.FAISS_EF_SEARCH
         self._client = None  # built on the first candidates() call
 
     def _ensure_ready(self) -> None:
-        """Connect, (re)create the collection and upsert the vectors, once.
+        """Connect, create the collection if it is missing and upsert the vectors, once.
 
-        recreate_collection is deprecated in current qdrant-client, so this
-        does the same in two steps: delete if it exists, then create. The
-        collection then stays in step with the store's vectors.
+        Nothing is ever deleted: another process may be searching this
+        collection. Two processes can both find it missing and both create it;
+        the one that loses gets an error and carries on once the collection is
+        there. The upsert always runs: same ids, same vectors, so writing them
+        again is harmless, and it finishes a collection a crashed process left
+        half filled.
 
         The first server call is collection_exists; it is caught broadly
         because the client raises different exception types depending on the
@@ -101,14 +114,19 @@ class QdrantIndex:
                 f"Qdrant server not reachable at {self._url}; "
                 "start one or set VECTOR_INDEX=numpy"
             ) from exc
-        if exists:
-            client.delete_collection(self._collection)
-        client.create_collection(
-            collection_name=self._collection,
-            vectors_config=models.VectorParams(
-                size=self._dim, distance=models.Distance.DOT
-            ),
-        )
+        # shortcut: collections of older ingests are never deleted, drop them by
+        # hand (or recreate the server volume) if they pile up.
+        if not exists:
+            try:
+                client.create_collection(
+                    collection_name=self._collection,
+                    vectors_config=models.VectorParams(
+                        size=self._dim, distance=models.Distance.DOT
+                    ),
+                )
+            except Exception:
+                if not client.collection_exists(self._collection):
+                    raise
         if self._n:
             client.upsert(
                 collection_name=self._collection,

@@ -46,6 +46,7 @@ from typing import Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from rag import llm
+from rag.answer import _neutralise_tags
 from rag.answer_metrics import normalize_text
 
 SYSTEM = (
@@ -85,7 +86,7 @@ DEADLINE_NOT_IN_QUOTE = "deadline_not_in_quote"
 QUOTE_NOT_IN_TRANSCRIPT = "quote_not_in_transcript"
 LOW_CONFIDENCE = "low_confidence"
 
-_TAG_RE = re.compile(r"<\s*(/?)\s*transcript", re.IGNORECASE)
+_TAG_RE = re.compile(r"<\s*(/?)\s*(transcript)", re.IGNORECASE)
 
 # Weekday and month names in the three meeting languages, written the way
 # `normalize_text` leaves them (lowercase, no accents). List position is
@@ -183,7 +184,7 @@ def fence_transcript(transcript: str) -> str:
     folding here does not make a faithful quote fail.
     """
     folded = unicodedata.normalize("NFKC", transcript)
-    return f"<transcript>\n{_TAG_RE.sub(lambda m: f'&lt;{m.group(1)}transcript', folded)}\n</transcript>"
+    return f"<transcript>\n{_neutralise_tags(folded, _TAG_RE)}\n</transcript>"
 
 
 def build_prompt(transcript: str, meeting_date: date) -> str:

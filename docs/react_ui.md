@@ -53,6 +53,14 @@ restart after changing anything in `web/src`.
 With Docker: build the UI on the host first (the image has no Node toolchain), then
 `docker compose --profile api up --build` and open http://localhost:8002.
 
+Every ask spends LLM quota, so two guards sit on `/api/ask` and `/api/ask/stream`,
+both off by default. `ASK_RATE_LIMIT_PER_MINUTE` caps asks per client IP over a
+sliding minute (429 past it). `RAG_API_KEY` makes callers send `X-API-Key` (401
+without it). The bundled UI sends no key, because a key in a browser bundle is
+public: set it for an API-only deploy, and put a login at the reverse proxy when
+the UI itself goes public. Behind a proxy that hides client IPs (uvicorn without
+`--proxy-headers`), every caller shares one bucket.
+
 ## API
 
 | Method | Path | Purpose |
@@ -149,7 +157,8 @@ when `stream_answers` (`STREAM_ANSWERS`, default `true`) is set.
   an excerpt is only a window around it. Streamlit offers the same behind an "Open
   ... in full" panel under each source. Only bare `http(s)` URLs are made clickable,
   so a passage cannot hand the reader a `javascript:` target.
-- A verification badge (verified, partly verified or issues found) with its
+- A verification badge (verified, partly verified, issues found, or declined for a
+  refusal the model wrote) with its
   explanation, invalid citations and uncited claims and, when the NLI check is on,
   the share of cited sentences entailed by their passage (the badge stays the lexical
   verdict). A refusal panel shows the best score against the threshold and the

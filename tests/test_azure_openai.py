@@ -156,7 +156,7 @@ def test_embedder_needs_the_three_settings(monkeypatch, azure):
         embed.get_embedder("azure_openai")
 
 
-def test_hosted_embedder_without_batch_size_still_sends_one_request(monkeypatch):
+def test_hosted_embedder_sends_a_small_batch_in_one_request(monkeypatch):
     calls = []
     monkeypatch.setattr(embed.requests, "post", lambda url, **k: calls.append(k) or _Resp(
         200, {"data": [{"embedding": [0.0]} for _ in k["json"]["input"]]}))

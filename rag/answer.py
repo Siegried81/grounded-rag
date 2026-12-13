@@ -144,8 +144,11 @@ _FENCE_TAG_RE = re.compile(r"<\s*(/?)\s*(source|user_question)", re.IGNORECASE)
 _LABEL_MAX = 200
 
 
-def _neutralise_tags(text: str) -> str:
+def _neutralise_tags(text: str, pattern: re.Pattern = _FENCE_TAG_RE) -> str:
     """Rewrite every <source>/</source> look-alike in `text` to inert "&lt;source".
+
+    `pattern` must capture the slash and the tag name; rag/actions.py passes its
+    <transcript> one.
 
     Detection runs on an NFKC-folded copy, character by character, with a map back
     to the original offsets. Only the matched tag spans are replaced: the rest of
@@ -155,12 +158,16 @@ def _neutralise_tags(text: str) -> str:
     folded: list[str] = []
     origin: list[int] = []  # origin[k] = index in `text` of folded char k
     for i, ch in enumerate(text):
+        # Format characters (zero-width space, soft hyphen, word joiner) survive
+        # NFKC and are not whitespace, so "</so\u00adurce>" would slip past.
+        if unicodedata.category(ch) == "Cf":
+            continue
         for f in unicodedata.normalize("NFKC", ch):
             folded.append(f)
             origin.append(i)
     folded_text = "".join(folded)
     out, last = [], 0
-    for m in _FENCE_TAG_RE.finditer(folded_text):
+    for m in pattern.finditer(folded_text):
         start, end = origin[m.start()], origin[m.end() - 1] + 1
         out.append(text[last:start])
         out.append(f"&lt;{m.group(1)}{m.group(2)}")

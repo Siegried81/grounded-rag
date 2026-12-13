@@ -41,13 +41,16 @@ def _store(n=200, dim=16, seed=0, zero_row=True, index_dir="unused"):
     return store, vecs
 
 
-def _fake_qdrant(propose=None, collection_exists=None):
+def _fake_qdrant(propose=None, collection_exists=None, on_upsert=None):
     """A stand-in qdrant_client module: an exact inner-product search that can drop rows.
 
     `propose(rows)` filters the rows a search returns, to imitate a collection
     that misses some neighbours. `collection_exists`, when given, replaces the
-    client's method, so a test can make the first server call raise. Keeps each
-client it builds in `module.clients`, so a test can read the key it got. Records
+    client's method, so a test can make the first server call raise.
+    `on_upsert()`, when given, runs before every upsert, so a test can search
+    from another process while a collection is being filled. Creating a
+    collection that exists raises, as a real server does. Keeps each
+    client it builds in `module.clients`, so a test can read the key it got. Records
     every created collection in `module.built` so a test can count how often the
     index is (re)built, and keeps all points in `module.server`, keyed by
     collection name and shared by every client, like one real server.
@@ -92,10 +95,14 @@ client it builds in `module.clients`, so a test can read the key it got. Records
             module.server.pop(collection_name, None)
 
         def create_collection(self, collection_name, vectors_config):
+            if collection_name in module.server:
+                raise ValueError(f"Collection {collection_name} already exists")
             module.server[collection_name] = {}
             module.built.append((collection_name, vectors_config.size))
 
         def upsert(self, collection_name, points):
+            if on_upsert:
+                on_upsert()
             for p in points:
                 module.server[collection_name][p.id] = np.asarray(p.vector, dtype=np.float32)
 
@@ -187,7 +194,63 @@ def test_collection_vector_size_matches_the_store_dimension(monkeypatch):
     monkeypatch.setattr(config, "VECTOR_INDEX", "qdrant")
     store, vecs = _store(n=12, dim=24, zero_row=False, index_dir="ai_act")
     store.search(vecs[0].tolist(), 3)
-    assert fake.built == [(f"{config.QDRANT_COLLECTION}_ai_act", 24)]
+    ((name, size),) = fake.built
+    assert name.startswith(f"{config.QDRANT_COLLECTION}_ai_act_")
+    assert size == 24
+
+
+def test_a_second_process_starting_does_not_empty_the_collection_under_the_first(monkeypatch):
+    """The app and the API (or two replicas) load the same index and share a server.
+
+    When the second one starts, the first must keep finding every passage while
+    the second fills the collection; deleting and recreating it would leave the
+    first searching an empty or half-filled collection.
+    """
+    seen, armed = [], []
+    fake = _fake_qdrant(on_upsert=lambda: armed and seen.append(_ids(first.search(q, 5))))
+    _install(monkeypatch, fake)
+    first, vecs = _store(n=30, zero_row=False, index_dir="ai_act")
+    q = vecs[4].tolist()
+    monkeypatch.setattr(config, "VECTOR_INDEX", "numpy")
+    exact = _ids(first.search(q, 5))
+    monkeypatch.setattr(config, "VECTOR_INDEX", "qdrant")
+    assert _ids(first.search(q, 5)) == exact
+    armed.append(True)
+    second, _ = _store(n=30, zero_row=False, index_dir="ai_act")
+    second.search(q, 5)
+    assert seen == [exact]
+
+
+def test_a_process_with_another_ingest_does_not_overwrite_the_collection(monkeypatch):
+    """Same index folder, different vectors (one process still holds an older ingest).
+
+    Each set of vectors gets its own collection, so neither process maps the
+    other's point ids onto its own rows.
+    """
+    fake = _fake_qdrant()
+    _install(monkeypatch, fake)
+    monkeypatch.setattr(config, "VECTOR_INDEX", "numpy")
+    old, old_vecs = _store(n=30, seed=1, zero_row=False, index_dir="ai_act")
+    q = old_vecs[4].tolist()
+    exact = _ids(old.search(q, 5))
+    monkeypatch.setattr(config, "VECTOR_INDEX", "qdrant")
+    old.search(q, 5)
+    new, new_vecs = _store(n=30, seed=2, zero_row=False, index_dir="ai_act")
+    new.search(new_vecs[0].tolist(), 5)
+    assert _ids(old.search(q, 5)) == exact
+    assert len({name for name, _ in fake.built}) == 2
+
+
+def test_a_collection_created_by_another_process_meanwhile_is_reused(monkeypatch):
+    """Two processes both see no collection, both create it: the loser must carry on."""
+    first_looks = iter([False, False])  # both processes look before either creates
+    fake = _fake_qdrant(collection_exists=lambda name: next(first_looks, name in fake.server))
+    _install(monkeypatch, fake)
+    monkeypatch.setattr(config, "VECTOR_INDEX", "qdrant")
+    store, vecs = _store(n=20, zero_row=False)
+    other, _ = _store(n=20, zero_row=False)
+    other.search(vecs[0].tolist(), 3)
+    assert _ids(store.search(vecs[0].tolist(), 3))[0] == "c0"
 
 
 def test_two_stores_in_one_process_do_not_share_a_collection(monkeypatch):

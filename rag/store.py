@@ -15,6 +15,8 @@ and orders their scores (see `_score_rows`).
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 from dataclasses import asdict
 from pathlib import Path
@@ -22,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 import config
+from rag.cache import atomic_write
 from rag.types import Chunk, Retrieved
 
 _VECTORS_FILE = "vectors.npy"
@@ -205,14 +208,19 @@ class VectorStore:
         """Write vectors and chunk metadata to `index_dir`.
 
         Vectors go in a binary .npy (compact, exact); chunks in JSON (readable),
-        in the same order so row i of the array matches chunk i.
+        in the same order so row i of the array matches chunk i. Each file is
+        written atomically, and the chunks file records a hash of the vectors
+        file: a crash between the two writes leaves new vectors beside old
+        chunks, which `load` then rejects even when the counts happen to match.
         """
-        self.index_dir.mkdir(parents=True, exist_ok=True)
-        np.save(self.index_dir / _VECTORS_FILE, self._vectors)
-        payload = {"model": self.model, "chunks": [asdict(c) for c in self._chunks]}
-        (self.index_dir / _META_FILE).write_text(
-            json.dumps(payload, ensure_ascii=False), encoding="utf-8"
-        )
+        buf = io.BytesIO()
+        np.save(buf, self._vectors)
+        vectors = buf.getvalue()
+        payload = {"model": self.model, "chunks": [asdict(c) for c in self._chunks],
+                   "vectors_sha256": hashlib.sha256(vectors).hexdigest()}
+        atomic_write(self.index_dir / _VECTORS_FILE, vectors)
+        atomic_write(self.index_dir / _META_FILE,
+                     json.dumps(payload, ensure_ascii=False).encode("utf-8"))
 
     @classmethod
     def exists(cls, index_dir: Path) -> bool:
@@ -239,7 +247,8 @@ class VectorStore:
         payload = json.loads(meta_path.read_text(encoding="utf-8"))
         store = cls(index_dir, payload["model"])
         store._chunks = [Chunk(**c) for c in payload["chunks"]]
-        store._vectors = np.load(vec_path).astype(np.float32, copy=False)
+        vectors = vec_path.read_bytes()
+        store._vectors = np.load(io.BytesIO(vectors)).astype(np.float32, copy=False)
         store._norms = None
         # Search maps row i of the matrix to chunk i; a half-written index (one
         # file from an older ingest) would silently return the wrong passages.
@@ -248,4 +257,10 @@ class VectorStore:
                 f"Index in {index_dir} is inconsistent ({len(store._chunks)} chunks, "
                 f"{len(store._vectors)} vectors); run ingestion again."
             )
+        # Same counts can still be two ingests (a crash between the two writes of
+        # `save`). An index saved before the hash was recorded has none and is trusted.
+        expected = payload.get("vectors_sha256")
+        if expected and hashlib.sha256(vectors).hexdigest() != expected:
+            raise ValueError(f"Index in {index_dir} is inconsistent (vectors and chunks "
+                             "come from different ingests); run ingestion again.")
         return store

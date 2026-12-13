@@ -149,3 +149,12 @@ def test_vectors_are_normalised_and_ordered(monkeypatch):
     e._encoder = _Encoder()
     out = e.embed(["a", "b", "a"])
     assert out == [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]
+
+
+def test_hosted_embedder_splits_a_corpus_into_batches_of_64(monkeypatch):
+    calls = []
+    monkeypatch.setattr(embed.requests, "post", lambda url, **k: calls.append(k) or FakeResponse(
+        {"data": [{"embedding": [0.0]} for _ in k["json"]["input"]]}))
+    out = HostedEmbedder("http://h/v1", "hm", "key").embed([str(i) for i in range(130)])
+    assert [len(c["json"]["input"]) for c in calls] == [64, 64, 2]
+    assert len(out) == 130

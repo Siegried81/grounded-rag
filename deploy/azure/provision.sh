@@ -9,7 +9,7 @@
 #      from the vault through its managed identity (no key in an env var or in
 #      this script's output).
 #
-# Same start-up as render.yaml: both indexes are built when the container
+# The three indexes are built when the container
 # starts, then Streamlit comes up. With scale-to-zero, every cold start embeds
 # the corpora again (about 900 passages, a fraction of a cent on a small
 # embeddings model) and the Azure AI Search index is rebuilt only if the

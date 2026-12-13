@@ -34,3 +34,22 @@ def test_pip_is_upgraded_before_the_lock_is_installed():
     match = PIN.search(text)
     assert match, "no pinned pip upgrade in the Dockerfile"
     assert match.start() < text.index("pip install -r requirements.lock")
+
+
+def test_env_files_are_kept_out_of_the_image_at_any_depth():
+    # Docker matches a bare `.env` at the context root only; `COPY . .` would
+    # otherwise ship a nested web/.env.local into the public Docker Hub image.
+    lines = {
+        line.strip()
+        for line in (DOCKERFILE.parent / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    }
+    assert {"**/.env", "**/.env.*", "!.env.example"} <= lines
+
+
+def test_editor_and_agent_folders_stay_out_of_the_image():
+    # .claude/worktrees/* are full checkouts with their own .env files.
+    lines = {
+        line.strip()
+        for line in (DOCKERFILE.parent / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    }
+    assert {".claude/", ".vscode/"} <= lines

@@ -55,7 +55,18 @@ spec:
     metadata:
       labels:
         app: rag-ingest
+        rag-data: shared
     spec:
+      # rag-index and rag-logs are ReadWriteOnce: only pods on one node can mount
+      # them. Every pod labelled rag-data=shared goes to the node of the others;
+      # the first one is free to go anywhere, since it matches its own term.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  rag-data: shared
+              topologyKey: kubernetes.io/hostname
       restartPolicy: Never
       # The image runs as uid 10001 (Dockerfile). fsGroup makes the mounted volumes
       # writable by that user, which a freshly provisioned PVC is not by default.
@@ -63,10 +74,16 @@ spec:
         runAsUser: 10001
         runAsNonRoot: true
         fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: ingest
           image: siegried/grounded-rag:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           # All three corpora: the UIs offer each of them, and a missing index is an
           # error at question time.
           command:
@@ -108,17 +125,34 @@ spec:
     metadata:
       labels:
         app: rag-app
+        rag-data: shared
     spec:
+      # rag-index and rag-logs are ReadWriteOnce: only pods on one node can mount
+      # them. Every pod labelled rag-data=shared goes to the node of the others;
+      # the first one is free to go anywhere, since it matches its own term.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  rag-data: shared
+              topologyKey: kubernetes.io/hostname
       # The image runs as uid 10001 (Dockerfile). fsGroup makes the mounted volumes
       # writable by that user, which a freshly provisioned PVC is not by default.
       securityContext:
         runAsUser: 10001
         runAsNonRoot: true
         fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: app
           image: siegried/grounded-rag:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           command:
             - python
             - -m
@@ -190,17 +224,34 @@ spec:
     metadata:
       labels:
         app: rag-api
+        rag-data: shared
     spec:
+      # rag-index and rag-logs are ReadWriteOnce: only pods on one node can mount
+      # them. Every pod labelled rag-data=shared goes to the node of the others;
+      # the first one is free to go anywhere, since it matches its own term.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  rag-data: shared
+              topologyKey: kubernetes.io/hostname
       # The image runs as uid 10001 (Dockerfile). fsGroup makes the mounted volumes
       # writable by that user, which a freshly provisioned PVC is not by default.
       securityContext:
         runAsUser: 10001
         runAsNonRoot: true
         fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: api
           image: siegried/grounded-rag:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           command:
             - python
             - -m
@@ -284,6 +335,8 @@ spec:
         runAsGroup: 10001
         runAsNonRoot: true
         fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
         fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: ollama
