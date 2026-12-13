@@ -107,11 +107,16 @@ def _manifest_settings(chunker: str, model: str) -> dict:
     """Everything besides a file's bytes that decides its chunks and vectors.
 
     A file whose hash is unchanged still chunks differently under another
-    chunker or window size, and embeds differently under another model, so a
-    manifest written under other settings is not reused at all.
+    chunker, window size or version of the chunking code, and embeds
+    differently under another model, so a manifest written under other settings
+    is not reused at all.
     """
+    code = hashlib.sha256()
+    for name in ("chunk.py", "smart_chunk.py"):
+        code.update((Path(__file__).parent / name).read_bytes())
     return {
         "chunker": chunker,
+        "chunker_code": code.hexdigest(),
         "chunk_size": config.CHUNK_SIZE,
         "chunk_overlap": config.CHUNK_OVERLAP,
         "model": model,

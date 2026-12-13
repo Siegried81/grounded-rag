@@ -141,3 +141,16 @@ def test_every_build_writes_the_manifest(corpus):
     assert manifest["settings"]["model"] == "fake"
     assert manifest["files"]["c.md"]["chunks"] == 1
     assert len(manifest["files"]["a.txt"]["sha256"]) == 64
+
+
+def test_an_index_built_by_other_chunking_code_is_rebuilt(corpus):
+    # A data file's hash does not change when the chunker does: without the code
+    # in the settings, an incremental build kept the old chunks of every file.
+    ingest_corpus("demo", embedder=FakeEmbedder(), incremental=False)
+    manifest = json.loads(manifest_path("demo").read_text(encoding="utf-8"))
+    assert len(manifest["settings"]["chunker_code"]) == 64
+    manifest["settings"]["chunker_code"] = "0" * 64
+    manifest_path("demo").write_text(json.dumps(manifest), encoding="utf-8")
+    report = {}
+    ingest_corpus("demo", embedder=FakeEmbedder(), incremental=True, report=report)
+    assert report["reused"] == [] and report["processed"] == ["a.txt", "b.txt", "c.md"]
