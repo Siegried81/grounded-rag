@@ -26,8 +26,10 @@ Compose mounted `./data` read-only. Here the data is assumed baked into the imag
 you keep corpora outside, add a read-only PVC mounted at `/app/data`.
 
 `rag-index` and `rag-logs` are ReadWriteOnce PVCs mounted by three pods (the Job, the
-app, the api). That works on single-node kind only: on a multi-node cluster those
-pods could land on different nodes and the second mount would fail.
+app, the api). A ReadWriteOnce volume mounts on one node only, so those pods carry the
+label `rag-data: shared` and a required podAffinity on `kubernetes.io/hostname`: on a
+multi-node cluster they all go to the same node. The app and the api therefore can't
+spread across nodes; a ReadWriteMany storage class would lift that.
 
 `rag-ollama` runs as uid 10001 with its models at `/home/ollama/.ollama`, where
 Compose still runs Ollama as root on `/root/.ollama`. A `rag-ollama-models` volume
@@ -63,6 +65,11 @@ kubectl port-forward svc/rag-app 8501:8501   # http://localhost:8501
 
 kind delete cluster --name rag
 ```
+
+Both Services are ClusterIP, so nothing is reachable from outside the cluster
+except through `port-forward`. Before adding an Ingress for `rag-api`, set
+`ASK_RATE_LIMIT_PER_MINUTE` (and `RAG_API_KEY` for script-only use) on it: every
+ask spends LLM quota (see `docs/react_ui.md`).
 
 ## Check the manifests before applying them
 

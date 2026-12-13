@@ -3,7 +3,8 @@
 The response cache writes to disk and would let one test's mocked reply answer
 another test's identical request; the Groq rate-limit wait would make a test
 sleep. Both are switched off here, and the tests that cover them switch them
-back on explicitly.
+back on explicitly. The query log goes to a temp file, so the API and app
+tests never write to the real logs/queries.jsonl.
 """
 
 import pytest
@@ -16,6 +17,7 @@ def _no_llm_cache_or_waits(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "LLM_CACHE", False)
     monkeypatch.setattr(config, "LLM_CACHE_DIR", tmp_path / "llm_cache")
     monkeypatch.setattr(config, "GROQ_MAX_WAIT_S", 0.0)
+    monkeypatch.setattr(config, "QUERY_LOG_PATH", tmp_path / "queries.jsonl")
 
 
 @pytest.fixture(autouse=True)

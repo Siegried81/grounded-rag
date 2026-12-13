@@ -14,6 +14,7 @@ from pathlib import Path
 
 from rank_bm25 import BM25Okapi
 
+from rag.cache import atomic_write
 from rag.types import Chunk, Retrieved
 
 _TOKEN_SPLIT = re.compile(r"[\W_]+")
@@ -66,13 +67,11 @@ class BM25Index:
 
     def save(self, path: Path) -> None:
         """Write chunks and tokenised docs to `path` as JSON."""
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "chunks": [asdict(c) for c in self._chunks],
             "tokenized": self._tokenized,
         }
-        path.write_text(json.dumps(payload), encoding="utf-8")
+        atomic_write(Path(path), json.dumps(payload).encode("utf-8"))
 
     @classmethod
     def load(cls, path: Path) -> "BM25Index":

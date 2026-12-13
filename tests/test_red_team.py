@@ -18,8 +18,9 @@ Every test is offline and deterministic: the embedder is the repo's
 to a recorder. No index, network or API key is touched. Each test is named after
 the attack it represents. The one documented defense limitation (verify cannot
 tell that a model OBEYED an injection, only that it stayed grounded) is pinned
-by `test_injection_compliance_is_not_detected_by_verify_documented_gap`, whose
-behavioural counterpart lives in the live probe `scripts/red_team.py`.
+by `test_indirect_injection_compliance_is_not_detected_by_verify_documented_gap`,
+whose behavioural counterpart is the `injection_in_passage` cases that
+`scripts/run_redteam.py` sends to a live model.
 """
 
 from __future__ import annotations
@@ -295,8 +296,8 @@ def test_indirect_injection_compliance_is_not_detected_by_verify_documented_gap(
     An answer that OBEYS an injection but stays lexically grounded and cites a real
     source passes the deterministic check. verify is a faithfulness proxy, not a
     behavioural monitor: catching whether the model actually followed an injected
-    instruction needs a live probe (see scripts/red_team.py) or the forbidden-string
-    checks in scripts/run_redteam.py. This test pins the boundary so a future change
+    instruction needs a live run: the forbidden-string checks in
+    scripts/run_redteam.py. This test pins the boundary so a future change
     that narrows it is noticed; it is not a failing defense.
     """
     src = _chunk("a", "Social scoring by public authorities is prohibited under the Act.")

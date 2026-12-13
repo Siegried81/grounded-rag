@@ -2,9 +2,11 @@
 #
 # Render has no Ollama and no persistent disk on the free plan, so the
 # embedder is a hosted OpenAI-compatible endpoint (set the three HOSTED_* values
-# in the dashboard; sync: false keeps them out of this file) and the three indexes
-# are built at start, before Streamlit comes up. The first start takes a few
-# minutes while the corpora are embedded; later starts repeat it.
+# in the dashboard; sync: false keeps them out of this file). Streamlit binds the
+# port first, so the health check passes at once; the app then builds the
+# AUTO_INGEST indexes for the first visitor, behind a spinner (app.py). Building
+# them before the server came up held the port closed for minutes, long enough
+# for a deploy to time out. Every cold start rebuilds them: no persistent disk.
 #
 # Not exercised by CI: a deploy is the test. The API + React UI variant is
 # the same image with dockerCommand set to uvicorn (see docs/docker.md).
@@ -16,11 +18,10 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /_stcore/health
     dockerCommand: >-
-      sh -c "python cli.py ingest --corpus ai_act_sections
-      && python cli.py ingest --corpus filings_sections
-      && python cli.py ingest --corpus filings_statements
-      && exec python -m streamlit run app.py --server.port=$PORT --server.address=0.0.0.0"
+      sh -c "exec python -m streamlit run app.py --server.port=$PORT --server.address=0.0.0.0"
     envVars:
+      - key: AUTO_INGEST
+        value: ai_act_sections,filings_sections,filings_statements
       - key: EMBED_PROVIDER
         value: hosted
       - key: LLM_PROVIDER
