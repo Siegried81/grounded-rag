@@ -15,7 +15,7 @@ logs/
 **/__pycache__/
 **/*.pyc
 .pytest_cache/
-.streamlit/secrets.toml
+**/.streamlit/secrets.toml
 # Editor and agent folders: .claude/ holds git worktrees, each with its own .env.
 .claude/
 .vscode/

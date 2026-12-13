@@ -115,7 +115,9 @@ too; Docker Desktop provides it natively.
 - **Non-root user (uid 10001)**: limits what a compromised dependency could do.
   `index/` and `logs/` are created and owned by that user so fresh named volumes
   inherit write access.
-- **`.dockerignore`**: excludes `.env`, `.venv`, `index/`, `cache/`, `logs/`, `.git`,
+- **`.dockerignore`**: excludes `.env`, `.env.*` and `.streamlit/secrets.toml` at any
+  depth, `.claude/` (local git worktrees, each with its own `.env`), `.vscode/`, `.venv`,
+  `index/`, `cache/`, `logs/`, `.git`,
   `__pycache__`, `web/node_modules/`, `data/filings/raw/` and the private working
   files git ignores (`_build/`, loose `.txt` notes and `.docx` files; the
   requirements lists are excepted). Keys never enter the image or the build context,
