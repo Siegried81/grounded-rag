@@ -55,7 +55,12 @@ model rebuilds everything. The result is byte-identical to a full build
 **Dense store** (`rag/store.py`). Brute-force cosine over an in-memory `float32`
 matrix, saved as `vectors.npy` and `store.json`. `load` refuses a pair whose vector
 and chunk counts differ, since a half-written pair would return the wrong passage
-with no visible error. At thousands of chunks a search takes milliseconds.
+with no visible error. Ingest builds everything in memory before touching the old
+index, so a build cut short leaves it serving. It then deletes the old `store.json`,
+writes `bm25.json` and the manifest, and writes the store last. A crash during those
+writes leaves no store, which is rebuilt, rather than a store beside another build's
+keyword index.
+At thousands of chunks a search takes milliseconds.
 
 **FAISS, Qdrant, Azure AI Search** (`VECTOR_INDEX`, off by default). Each one only
 proposes rows; the store scores them with its own cosine

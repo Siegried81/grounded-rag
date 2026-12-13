@@ -173,7 +173,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
 ```
 
-1339 passing and 26 expected failures (known limits of the refusal rule), all
+1347 passing and 26 expected failures (known limits of the refusal rule), all
 offline
 (fake embedder, every HTTP call mocked). `ruff check` runs in CI too.
 

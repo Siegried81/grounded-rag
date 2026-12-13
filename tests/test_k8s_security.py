@@ -134,6 +134,18 @@ def test_every_container_meets_the_restricted_pod_security_standard(name, pod):
         assert seccomp.get("type") == "RuntimeDefault", f"{name}: {container['name']}"
 
 
+@pytest.mark.parametrize(("name", "pod"), PODS, ids=[n for n, _ in PODS])
+def test_every_container_has_cpu_and_memory_bounds(name, pod):
+    """Without a memory limit, Ollama loading gemma4:12b (8 GB) can take the
+    whole node and get the app and api evicted with it. Requests let the
+    scheduler place each pod; limits cap what one pod can take."""
+    for container in _containers(pod):
+        res = container.get("resources") or {}
+        for kind in ("requests", "limits"):
+            assert {"cpu", "memory"} <= (res.get(kind) or {}).keys(), (
+                f"{name}: {container['name']} has no cpu/memory {kind}")
+
+
 def test_pods_sharing_a_read_write_once_volume_land_on_one_node():
     """A ReadWriteOnce claim mounts on one node only, so every pod sharing it needs
     a required podAffinity, on the node hostname, that selects the other pods."""
