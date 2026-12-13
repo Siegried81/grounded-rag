@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 
 import config
+from rag.answer_metrics import extract_numbers, is_refusal
+from rag.verify import split_sentences
 
 _CITATION_RE = re.compile(r"\[S(\d+)\]")
 # Bare URLs in passage text. Quotes and angle brackets end the match so a URL
@@ -188,17 +190,21 @@ def query_terms(question: str) -> list[str]:
 def highlight_terms(text: str, terms: list[str]) -> str:
     """HTML-escape `text` and wrap whole-word, case-insensitive matches in <mark>.
 
-    Escaping first means passage text can never inject markup into the page; the
-    only HTML in the output is the <mark> tags added here.
+    Every piece of passage text is escaped, so it can never inject markup into
+    the page; the only HTML in the output is the <mark> tags added here. Terms
+    are matched on the raw text, not the escaped one, so a term such as "amp"
+    never lands inside the "&amp;" of "R&D".
     """
-    escaped = html.escape(text)
     if not terms:
-        return escaped
-    pattern = re.compile(
-        r"\b(" + "|".join(re.escape(html.escape(t)) for t in terms) + r")\b",
-        re.IGNORECASE,
-    )
-    return pattern.sub(r"<mark>\1</mark>", escaped)
+        return html.escape(text)
+    pattern = re.compile(r"\b(" + "|".join(re.escape(t) for t in terms) + r")\b", re.IGNORECASE)
+    out, last = [], 0
+    for m in pattern.finditer(text):
+        out.append(html.escape(text[last:m.start()]))
+        out.append(f"<mark>{html.escape(m.group(1))}</mark>")
+        last = m.end()
+    out.append(html.escape(text[last:]))
+    return "".join(out)
 
 
 def highlight_and_linkify(text: str, terms: list[str]) -> str:
@@ -400,22 +406,43 @@ def corpus_label(name: str) -> str:
     return CORPUS_LABELS.get(name, name)
 
 
-def verification_status(ok: bool, strict_ok: bool) -> str:
-    """The badge an answer gets: "verified", "partial" or "issues".
+def verification_status(ok: bool, strict_ok: bool, declined: bool = False) -> str:
+    """The badge an answer gets: "verified", "partial", "issues" or "declined".
 
     `ok` alone used to decide the badge, so an answer with an uncited claim or a
     negation its passages do not carry showed "verified" right above the list of
     those problems. "partial" says what is true: citations and figures check out,
     but part of the answer was not checked against any passage.
+    "declined" is a refusal the model wrote itself (see `answer_declined`): it
+    asserts nothing, so its low grounding score is not an issue.
     """
+    if declined:
+        return "declined"
     if not ok:
         return "issues"
     return "verified" if strict_ok else "partial"
 
 
+def answer_declined(text: str, report) -> bool:
+    """True when the model itself declined and cited no source that does not exist.
+
+    The exact refusal message is already accepted by `verify_answer`; a refusal
+    in the model's own words ("The sources are insufficient") is not, and would
+    show a low grounding score as an issue. `verify_answer` keeps scoring it,
+    since the red-team scripts read its invalid citations; only the badge and
+    the line under it change here. An invented [S#] stays an issue, and so does
+    a figure in a sentence that is not itself a refusal ("Revenue was 999
+    million. The sources do not mention the margin."): `verify_answer` checks
+    figures only in cited sentences, so the badge is the only place it shows.
+    """
+    if report.invalid_citations or not is_refusal(text):
+        return False
+    return not any(extract_numbers(s) and not is_refusal(s) for s in split_sentences(text))
+
+
 def explain_grounding(score: float, min_grounding: float, ok: bool, lang: str = "en",
                       unsupported_numbers: list[str] | None = None,
-                      uncited: int = 0, negated: int = 0) -> str:
+                      uncited: int = 0, negated: int = 0, declined: bool = False) -> str:
     """One line saying what the grounding score measures and whether it passed.
 
     The bar verdict follows the score alone. `ok` can still be False with the
@@ -426,8 +453,13 @@ def explain_grounding(score: float, min_grounding: float, ok: bool, lang: str = 
     `uncited` and `negated` count the uncited claims and the negations the cited
     passages do not carry: on an `ok` answer they are why the badge says
     "partly verified", so the line names them.
+    `declined` (see `answer_declined`) says there was nothing to check instead.
     `lang="fr"` returns it in French; anything else returns English.
     """
+    if declined:
+        if lang == "fr":
+            return "Le modèle a décliné de répondre à partir de ces passages : il n'y a rien à vérifier."
+        return "The model declined to answer from these passages, so there is nothing to verify."
     passed_bar = score >= min_grounding
     figures = ", ".join(unsupported_numbers or [])
     if lang == "fr":
@@ -481,8 +513,8 @@ def build_limitations(
 ) -> list[str]:
     """Return the specific, honest limitations shown in the sidebar.
 
-    Built from the live settings so the numbers quoted match what the app is
-    actually running, and drawn from the known limitations of the engine.
+    Built from the live settings (thresholds, BM25, the RERANKER switch) so what
+    it says matches what the app is actually running, and drawn from the known limitations of the engine.
     `lang="fr"` returns the same list in French; anything else returns English.
     """
     if lang == "fr":
@@ -500,7 +532,9 @@ def build_limitations(
         "misreading that reuses the same words.",
         "The LLM can still paraphrase a cited passage wrongly; always read the cited "
         "source before relying on a figure or obligation.",
-        "No cross-encoder re-ranker: ordering relies on embeddings"
+        ("A cross-encoder re-ranks the retrieved passages; before it, ordering relies on embeddings"
+         if config.RERANKER == "cross_encoder"
+         else "No cross-encoder re-ranker: ordering relies on embeddings")
         + (", BM25 fusion" if has_bm25 else "")
         + " and MMR diversity.",
         f"The refusal threshold ({threshold:.2f} cosine) was tuned on small evaluation "
@@ -530,7 +564,9 @@ def _build_limitations_fr(threshold: float, min_grounding: float, has_bm25: bool
         "une erreur de lecture subtile qui reprend les mêmes mots.",
         "Le LLM peut encore mal paraphraser un passage cité ; lisez toujours la source citée "
         "avant de vous fier à un chiffre ou à une obligation.",
-        "Pas de re-classement par cross-encoder : l'ordre repose sur les embeddings"
+        ("Un cross-encoder re-classe les passages retrouvés ; avant lui, l'ordre repose sur les embeddings"
+         if config.RERANKER == "cross_encoder"
+         else "Pas de re-classement par cross-encoder : l'ordre repose sur les embeddings")
         + (", la fusion BM25" if has_bm25 else "")
         + " et la diversité MMR.",
         f"Le seuil de refus ({threshold:.2f} cosinus) a été réglé sur de petits jeux "

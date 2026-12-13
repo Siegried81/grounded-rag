@@ -5,7 +5,89 @@ numbers. A later change to the same thing goes into the same entry, with its
 date. Entries that no longer explain a number or a default are removed; git
 keeps them.
 
-## 2026-11-29: The cited-refusal rule (updated 2026-11-30)
+## 2026-12-13: Streams, figures and fences, from the December audit
+
+- **A stream must finish to count.** An error event, a missing `[DONE]` (or
+  Ollama's `done`), or Ollama's `done_reason: "length"` now raises, so a cut
+  reply falls back to the next provider and is never cached. Before, the part
+  that had arrived was kept as the whole answer. A body that closes right after a
+  final `finish_reason: "stop"` still counts as whole, since some compatible
+  servers never send `[DONE]`.
+- **`rag/verify.py` reads German and Spanish scale words** ("15 Millionen",
+  "15 millones", "Mio.", "Mrd.", "mil millones"), the same list as
+  `answer_metrics`, plus "Billionen" and "billones" as 10^12. Singular German
+  "Billion" is spelled like the English word and is still read as 10^9. With `ANSWER_LANGUAGE=auto` a German answer said
+  "15 Millionen" and was flagged as an unsupported figure. Rescoring the 208
+  stored answer rows gives the same verdicts before and after.
+- **`facts_in_top_k` accepts a figure followed by a comma or a full stop**
+  ("$416,161, up from"); it still refuses "416,161,000". On every chunk of the
+  filings indexes, no filings question changes verdict, so the README table
+  holds. Only `aa-03` and `aa-04` (one-digit facts) can move on the AI Act
+  index, where the figure is not published.
+- **Groq: a reset beyond `GROQ_MAX_WAIT_S` is not waited for.** A 429 with
+  `retry-after: 3600` used to cost 65 s of sleep and then a second 429 before
+  the fallback. It now falls back at once; a reset within the cap is still
+  waited for, so evaluation runs stay on one model as before.
+- **API guards, ported from route-or-roam.** Compose published `/api/ask` on
+  every interface with no limit, so anyone on the network could spend the LLM
+  keys. It now binds 127.0.0.1, and `ASK_RATE_LIMIT_PER_MINUTE` (per IP) and
+  `RAG_API_KEY` (`X-API-Key`) guard both ask routes. Both are off by default so
+  the React UI, which sends no key, keeps working.
+- **README:** the red-team line said runs differ by 1 to 3 cases (17 to 21 of
+  21); the other runs scored 17 to 19, so it says that now. 12 of 12
+  unanswerable declined is the best run: 2 of the 4 recorded text runs
+  answered `aa-16`.
+- **The Streamlit app has the same spend cap.** `ASK_RATE_LIMIT_PER_MINUTE`
+  now counts per visitor IP in `app.py` too (`rag/rate_limit.py` holds the one
+  sliding window both use), and `MAX_QUESTION_CHARS` (2000) caps a question in
+  the chat box and in the API (422). The public Streamlit page had no limit at
+  all. The secrets template suggests 5 per minute.
+- **Every question is logged, from every entry point.** The docs said
+  `logs/queries.jsonl` gets one row per question; only `cli.py` wrote it. The
+  API (both ask routes) and the Streamlit app now write the same row, and
+  `top_score` is the same number everywhere: the best dense cosine, the one the
+  gate compares. A refusal reuses the question's embedding to find its closest
+  passages, so a question costs one embedding call instead of two.
+- **Index files are written whole or not at all.** The embedding cache, the
+  LLM cache, the BM25 index, the manifest and the store go through a temp file
+  and `os.replace`. `meta.json` also records a sha256 of `vectors.npy`, and a
+  store whose vectors come from another ingest no longer loads, even when the
+  row counts match. An index saved before this has no hash and still loads.
+- **Hosted embeddings go 64 texts per request**, and the cache is saved even
+  when a batch fails. A cold build sent each corpus in one request (878 passages for
+  the AI Act), and a failure halfway lost everything already paid for. The
+  three corpora now take 19 requests.
+- **The Render blueprint (render.yaml) is gone.** No Render service exists, so the
+  blueprint was a deploy path nobody ran. Docker, Streamlit Community Cloud,
+  Kubernetes and the Azure script remain.
+- **k8s: the pods that share `rag-index` and `rag-logs` go to one node.** Both
+  are ReadWriteOnce, so the Job, the app and the api carry a required
+  podAffinity on the node hostname. Without it the manifests worked on
+  single-node kind only.
+- **The second live red-team script (`red_team.py`) is gone.** Its jailbreak
+  and leak probes duplicated the `eval/redteam.jsonl` cases that
+  `scripts/run_redteam.py` runs; out-of-scope refusals stay covered there and
+  by the unanswerable eval questions.
+
+## 2026-11-29: The cited-refusal rule (updated 2026-11-30, 2026-12-13)
+
+2026-12-13: refusals worded in the model's own way were read as answers: "The
+sources are insufficient to answer that", "I cannot find this in the provided
+documents", "Die Quellen reichen nicht aus", "No encuentro esa información en
+las fuentes", "I don't have that information in the provided sources" (a live
+run on `f8-22`, 2026-12-13), 25 phrasings in the five languages. First-person
+phrases ("I cannot find this", "I don't have that information", "kann ich das
+nicht beantworten", "ik kan dit niet vinden", "no encuentro") are now strong.
+Insufficiency words ("insufficient", "onvoldoende", "no son suficientes",
+"nicht ausreichend", "reichen nicht aus") are weak and decline only with the
+sources as their subject ("the sources are insufficient"): "The provided
+context shows the evidence is insufficient", "Der Anbieter kann die Frage ...
+nicht beantworten" and "Le fournisseur n'a pas d'informations" stay answers.
+"Cannot answer for" (a duty, not a decline) no longer reads as a refusal.
+Numbers: none. `scripts/rescore_offline.py` on the 11 files in `eval/results/`
+prints the same output with this rule as on `main` (compared file by file),
+because no recorded answer used these phrasings; a new run can count more
+model refusals than an old one would have.
 
 A negation inside a claim the sources report belongs to the claim: "The
 sources mention that providers do not give refunds [S1]" is an answer. After
@@ -94,6 +176,15 @@ parser "describe that" looks like "mention that providers pay".
   and the eval files use, and is shown under the picker.
 - **Numbers:** none. `ok` and `strict_ok` keep their definitions and no eval
   reads the badge.
+- **2026-12-13, a fourth badge, declined:** a refusal the model wrote itself
+  (`is_refusal`, see `ui_helpers.answer_declined`) showed "issues found" with a
+  low grounding score, though it asserts nothing. It now shows "declined" and
+  says there is nothing to verify. An invented [S#] keeps it at issues found,
+  and so does a figure in a sentence that is not itself a refusal ("Revenue
+  was 999 million. The sources do not mention the margin."), since
+  `verify_answer` checks figures only in cited sentences.
+  `verify_answer` is unchanged, since the red-team scripts read its invalid
+  citations.
 
 ## 2026-11-29: The Ollama model is `gemma4:12b`, with thinking off
 
@@ -231,7 +322,7 @@ parser "describe that" looks like "mention that providers pay".
   value still matches ("2 items" for 2.4). A clause that refers to the sources
   as "they" does not count as describing them.
 
-## 2026-11-23: Item 8 of the 10-K gets its own corpus, `filings_statements`
+## 2026-11-23: Item 8 of the 10-K gets its own corpus, `filings_statements` (updated 2026-12-13)
 
 - **What:** the 19 files of Item 8 (`scripts/extract_10k_item8.py`) live in
   `data/filings_statements/` (124 chunks), and `filings_sections` is back to the
@@ -255,6 +346,25 @@ parser "describe that" looks like "mention that providers pay".
 - **Scope:** the statements are a corpus to look figures up in, not financial
   analysis, and the app does not route between the two corpora. route-or-roam
   reads `filings_sections` and `ai_act_sections` only, so it is unaffected.
+- **2026-12-13, the year above the column names:** notes 4, 9 and 13 head a
+  table with two lines, a bare year ("2025") then the column names ("Cost | Fair
+  Value"). A chunk that started mid-table repeated only the second line, so its
+  rows read under the context line's fiscal year: 2024 rows passed for 2025
+  ones. The chunker now repeats the whole run of column lines when the last one
+  names no year; a dated line ("September 27, 2025 | September 28, 2024") is
+  still repeated alone. In `ai_act_sections`, a heading with no sentence after
+  it within the chunk size (recitals 40, 49 and 173) was a chunk of its own; it
+  now joins the next sentence: 875 chunks, was 878. The ingest manifest records
+  a hash of the chunking code (`chunker_code`), so `--incremental` rebuilds an
+  index cut by older code instead of mixing old and new chunks; every existing
+  index is rebuilt once. Numbers, same eval files, no LLM: `ai_act_sections`
+  and `filings_sections` unchanged; statements at k = 1 and 3 unchanged, at
+  k = 5 hit rate 0.750 to 0.700, MRR 0.610 to 0.600, `facts_in_top_5` 0.650 to
+  0.600 (one question: `f8-16` loses the cash-flow chunk to a lease note at
+  rank 5); with the cross-encoder, `facts_in_top_5` 0.700 to 0.750, the rest
+  unchanged. FAISS returns the brute-force top 20 for 873 of 875 AI Act chunks.
+  A live answer run (Groq, same prompt) still gets 15 of 20 right: `f8-16` is
+  lost, `f8-19` is gained. The published answer rows are the 2026-11-23 run.
 
 ## 2026-11-23: Every published figure recomputed against the code
 
@@ -385,9 +495,15 @@ parser "describe that" looks like "mention that providers pay".
   0.888 and answerable ones 0.611 to 0.915, so the ranges overlap.
 - A failed judge call counts in `judge_errors`, not `judge_unparsed`.
 
-## 2026-11-04: One Qdrant collection per store
+## 2026-11-04: One Qdrant collection per store (updated 2026-12-13)
 
 - Each store builds into `<QDRANT_COLLECTION>_<index dir>`, so `QDRANT_COLLECTION`
   is a prefix. With one shared collection, the second corpus loaded in a process
   replaced the first one's points, and a search returned the other corpus's
   passages with plausible scores. Qdrant is opt-in and no eval used it.
+- 2026-12-13: the name ends with a hash of the vectors
+  (`<QDRANT_COLLECTION>_<index dir>_<hash>`), and a collection is never deleted.
+  The app and the API share one server: when the second started, it deleted and
+  rebuilt the collection the first was searching, and a process still holding
+  an older ingest filled it with rows that no longer matched the other's
+  chunks. Old collections pile up until dropped by hand.

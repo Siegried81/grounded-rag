@@ -93,6 +93,8 @@ const BADGE = {
   verified: { cls: "ok", key: "verified" },
   partial: { cls: "partial", key: "partlyVerified" },
   issues: { cls: "bad", key: "issuesFound" },
+  // A refusal the model wrote: nothing to verify, so the neutral style.
+  declined: { cls: "partial", key: "declined" },
 };
 
 function Verification({ v }) {

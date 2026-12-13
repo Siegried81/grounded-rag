@@ -1,14 +1,10 @@
 # Keep secrets, local environments and generated state out of the build context
 # and the image. Indexes, the embedding cache (inside index/) and logs are
 # runtime state and live in Docker volumes instead.
-# `**/` so a key file is left out at any depth, not only at the root
-# (tests/test_dockerignore.py checks it).
+# `**/` because a bare pattern matches at the context root only.
 **/.env
 **/.env.*
 !.env.example
-# Claude Code's local folder: git worktrees with their own .env and indexes,
-# and settings.local.json.
-.claude/
 .venv/
 venv/
 index/
@@ -20,6 +16,9 @@ logs/
 **/*.pyc
 .pytest_cache/
 **/.streamlit/secrets.toml
+# Editor and agent folders: .claude/ holds git worktrees, each with its own .env.
+.claude/
+.vscode/
 # Private working files that git ignores (some only through .git/info/exclude,
 # which Docker never reads). `COPY . .` would carry them into an image built
 # from a local checkout, and that image has the Docker Hub name. The only
@@ -35,7 +34,7 @@ _build/
 !requirements-dev.txt
 !requirements-optional.txt
 # The corpora (under 1 MB of text) travel in the image: a platform without a bind
-# mount (Render) builds the indexes at start from them. docker-compose.yml
+# mount (Streamlit Community Cloud, Azure Container Apps) builds the indexes at start from them. docker-compose.yml
 # still mounts ./data read-only over them, so local edits win there.
 Dockerfile
 docker-compose.yml

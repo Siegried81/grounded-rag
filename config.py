@@ -196,8 +196,8 @@ AZURE_OPENAI_API_KEY = os.getenv("AZURE_OPENAI_API_KEY", "")
 AZURE_OPENAI_DEPLOYMENT = os.getenv("AZURE_OPENAI_DEPLOYMENT", "")
 AZURE_OPENAI_EMBED_DEPLOYMENT = os.getenv("AZURE_OPENAI_EMBED_DEPLOYMENT", "")
 # Texts per embeddings request. Azure caps both the inputs and the tokens of
-# one request, so a whole corpus in one call (what the hosted embedder does by
-# default) can be refused; 64 passages of CHUNK_SIZE characters stay far below.
+# one request, so a whole corpus in one call can be refused; 64 passages of
+# CHUNK_SIZE characters stay far below. The other hosted endpoints use 64 too.
 AZURE_OPENAI_EMBED_BATCH = int(os.getenv("AZURE_OPENAI_EMBED_BATCH", "64"))
 
 
@@ -246,10 +246,22 @@ HF_TOKEN = os.getenv("HF_TOKEN", "")
 HF_MODEL = os.getenv("HF_MODEL", "meta-llama/Llama-3.1-8B-Instruct")
 
 # Groq's free tier limits tokens per minute per key. When every key answers 429,
-# wait for the window Groq announces (capped here) and retry once before falling
-# back to the next provider: a short wait keeps answers on the configured model
-# instead of silently switching providers mid-evaluation. 0 = fall back at once.
+# wait for the window Groq announces and retry once before falling back to the
+# next provider: a short wait keeps answers on the configured model instead of
+# silently switching providers mid-evaluation. A window longer than this cap is
+# not waited for, since the retry would fail again. 0 = fall back at once.
 GROQ_MAX_WAIT_S = float(os.getenv("GROQ_MAX_WAIT_S", "65"))
+
+# /api/ask and /api/ask/stream spend LLM quota on every call. Both guards are
+# off by default, as in local development. RAG_API_KEY makes callers send it in
+# the X-API-Key header: for an API-only deploy, since the bundled React UI sends
+# none (a key shipped in a browser bundle is public anyway). The rate limit caps
+# asks per client IP over a sliding minute; 0 means no limit.
+RAG_API_KEY = os.getenv("RAG_API_KEY", "").strip()  # a stray space would lock every caller out
+ASK_RATE_LIMIT_PER_MINUTE = int(os.getenv("ASK_RATE_LIMIT_PER_MINUTE", "0"))
+# Longest question either front end accepts: a pasted document would cost a
+# full prompt of LLM tokens and say nothing a question needs to say.
+MAX_QUESTION_CHARS = 2000
 
 # Successful completions are cached on disk by an exact hash of the request
 # (provider order, models, system prompt, prompt). Re-asking the same question

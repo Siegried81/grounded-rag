@@ -6,6 +6,7 @@ stubbed, so no index files, network or API key are needed.
 """
 
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -143,6 +144,21 @@ def test_ask_flags_invalid_citation(setup, client, monkeypatch):
     body = client.post("/api/ask", json={"corpus": "demo", "question": "logs?"}).json()
     assert body["verification"]["ok"] is False
     assert body["verification"]["invalid_citations"] == [9]
+
+
+@pytest.mark.parametrize("text,status", [
+    # A refusal the model wrote asserts nothing: no "issues" badge for a low grounding score.
+    ("I do not know based on the provided sources.", "declined"),
+    ("Die Quellen reichen nicht aus.", "declined"),
+    # An invented citation is still an issue, refusal or not.
+    ("The sources are insufficient [S9].", "issues"),
+])
+def test_a_model_refusal_is_declined_not_issues(setup, client, monkeypatch, text, status):
+    monkeypatch.setattr(rag.llm, "complete", lambda prompt, system=None: text)
+    body = client.post("/api/ask", json={"corpus": "demo", "question": "logs?"}).json()
+    assert body["verification"]["status"] == status
+    if status == "declined":
+        assert "declined" in body["verification"]["explanation"]
 
 
 def test_ask_refusal_path_does_not_call_llm(setup, client, monkeypatch):
@@ -505,3 +521,143 @@ def test_fully_cited_answer_is_verified(setup, client, monkeypatch):
     ver = client.post("/api/ask", json={"corpus": "demo", "question": "logs?"}).json()["verification"]
     assert ver["strict_ok"] is True and ver["status"] == "verified"
     assert "partly" not in ver["explanation"]
+
+
+_ASK = {"corpus": "demo", "question": "What must high-risk systems keep?", "top_k": 2}
+
+
+@pytest.fixture
+def answering(setup, monkeypatch):
+    monkeypatch.setattr(rag.llm, "complete", lambda prompt, system=None: "Logs [S1].")
+    monkeypatch.setattr(api, "_rate_hits", {})
+
+
+@pytest.mark.parametrize("path", ["/api/ask", "/api/ask/stream"])
+def test_ask_needs_the_api_key_once_one_is_set(answering, client, monkeypatch, path):
+    monkeypatch.setattr(config, "RAG_API_KEY", "s3cret")
+    assert client.post(path, json=_ASK).status_code == 401
+    assert client.post(path, json=_ASK, headers={"X-API-Key": "wrong"}).status_code == 401
+    latin1 = "\u00e9".encode("latin-1")  # a non-ASCII byte, as a raw client can send
+    assert client.post(path, json=_ASK, headers={"X-API-Key": latin1}).status_code == 401
+    assert client.post(path, json=_ASK, headers={"X-API-Key": "s3cret"}).status_code == 200
+
+
+def test_wrong_key_guesses_count_against_the_rate_limit(answering, client, monkeypatch):
+    monkeypatch.setattr(config, "RAG_API_KEY", "s3cret")
+    monkeypatch.setattr(config, "ASK_RATE_LIMIT_PER_MINUTE", 2)
+    codes = [client.post("/api/ask", json=_ASK, headers={"X-API-Key": f"guess{i}"}).status_code
+             for i in range(3)]
+    assert codes == [401, 401, 429]
+
+
+def test_a_browser_may_send_the_api_key_header(client):
+    resp = client.options("/api/ask", headers={
+        "Origin": "http://localhost:5180", "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type,x-api-key"})
+    assert resp.status_code == 200
+    assert "x-api-key" in resp.headers["access-control-allow-headers"].lower()
+
+
+def test_no_api_key_set_means_no_check(answering, client, monkeypatch):
+    # The bundled React UI sends no key: off by default so it keeps working.
+    monkeypatch.setattr(config, "RAG_API_KEY", "")
+    assert client.post("/api/ask", json=_ASK).status_code == 200
+
+
+def test_asks_are_rate_limited_per_client(answering, client, monkeypatch):
+    monkeypatch.setattr(config, "ASK_RATE_LIMIT_PER_MINUTE", 2)
+    codes = [client.post(p, json=_ASK).status_code
+             for p in ("/api/ask", "/api/ask/stream", "/api/ask")]
+    assert codes == [200, 200, 429]
+    assert client.get("/api/health").status_code == 200  # only the paid route is capped
+
+
+def test_the_rate_window_slides(answering, client, monkeypatch):
+    monkeypatch.setattr(config, "ASK_RATE_LIMIT_PER_MINUTE", 1)
+    clock = iter([0.0, 30.0, 61.0])
+    monkeypatch.setattr(api, "_clock", lambda: next(clock))
+    codes = [client.post("/api/ask", json=_ASK).status_code for _ in range(3)]
+    assert codes == [200, 429, 200]
+
+
+def test_compose_publishes_the_api_on_localhost_only():
+    from pathlib import Path
+    compose = (Path(__file__).resolve().parents[1] / "docker-compose.yml").read_text(encoding="utf-8")
+    assert '"8002:8002"' not in compose
+    assert '"127.0.0.1:${API_PORT:-8002}:8002"' in compose
+
+
+def test_parallel_asks_never_exceed_the_limit(monkeypatch):
+    # FastAPI runs sync dependencies in a thread pool, so the check and the
+    # append, and the sweep of idle IPs, must not interleave.
+    import threading
+    from types import SimpleNamespace
+    monkeypatch.setattr(config, "ASK_RATE_LIMIT_PER_MINUTE", 5)
+    monkeypatch.setattr(api, "_rate_hits", {})
+    real_len, barrier = len, threading.Barrier(20)
+
+    def slow_len(x):  # widen the gap between the check and the append
+        n = real_len(x)
+        if isinstance(x, api.deque):
+            time.sleep(0.01)
+        return n
+
+    import rag.rate_limit
+    monkeypatch.setattr(rag.rate_limit, "len", slow_len, raising=False)
+    passed, errors = [], []
+
+    def call(i):
+        barrier.wait()
+        try:
+            api.rate_limit(SimpleNamespace(client=SimpleNamespace(host=f"ip{i % 2}")))
+            passed.append(i)
+        except api.HTTPException:
+            pass
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=call, args=(i,)) for i in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == [] and len(passed) == 10  # 5 per IP, two IPs
+
+
+def _logged():
+    return [json.loads(line) for line in config.QUERY_LOG_PATH.read_text(encoding="utf-8").splitlines()]
+
+
+class CountingEmbedder(FakeEmbedder):
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def embed(self, texts):
+        self.calls += 1
+        return super().embed(texts)
+
+
+def test_a_refused_ask_is_logged_and_embeds_the_question_once(setup, client, monkeypatch):
+    # The docs promise one log line per query; only the CLI wrote it. A refusal
+    # also embedded the question a second time for its closest passages.
+    setup["store"] = FakeStore([_r(1, 0.2), _r(2, 0.1)])
+    setup["embedder"] = emb = CountingEmbedder()
+    body = client.post("/api/ask", json={"corpus": "demo", "question": "Unrelated topic?"}).json()
+    assert body["refused"] is True and body["refusal"]["best_score"] == 0.2
+    assert emb.calls == 1
+    (row,) = _logged()
+    assert row["corpus"] == "demo" and row["question"] == "Unrelated topic?"
+    assert row["refused"] is True and row["top_score"] == 0.2 and row["n_retrieved"] == 0
+
+
+def test_an_answered_ask_is_logged_with_the_gate_score(setup, client, monkeypatch):
+    monkeypatch.setattr(rag.llm, "complete", lambda prompt, system=None: "Logs are kept [S1].")
+    client.post("/api/ask/stream", json={"corpus": "demo", "question": "logs?"})
+    (row,) = _logged()
+    assert row["refused"] is False and row["top_score"] == 0.9 and row["n_retrieved"] == 2
+
+
+def test_a_question_longer_than_the_cap_is_422(setup, client):
+    resp = client.post("/api/ask", json={"corpus": "demo", "question": "x" * (config.MAX_QUESTION_CHARS + 1)})
+    assert resp.status_code == 422

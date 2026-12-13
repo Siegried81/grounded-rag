@@ -68,6 +68,7 @@ def _excluded(path: str) -> bool:
     ".claude/worktrees/fix-x/.env",
     ".claude/worktrees/fix-x/index/ai_act_sections/vectors.npy",
     ".claude/settings.local.json",
+    ".vscode/settings.json",
     ".streamlit/secrets.toml",
     "web/.streamlit/secrets.toml",
     "web/node_modules/react/index.js",

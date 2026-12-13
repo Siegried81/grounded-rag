@@ -66,6 +66,7 @@ def retrieve(
     use_mmr: bool | None = None,
     candidate_k: int | None = None,
     reranker=_FROM_CONFIG,
+    query_vec=None,
 ) -> list[Retrieved]:
     """Return up to `top_k` chunks for `question`, or [] to signal a refusal.
 
@@ -76,6 +77,10 @@ def retrieve(
     `reranker` (default: `config.RERANKER`, which is off) re-orders the pool that
     passed the gate before MMR and the `top_k` cut; None disables it. Anything
     with `score(question, passages) -> list[float]` will do.
+
+    `query_vec`, when given, is the question's embedding already computed by the
+    caller, which then reuses it for the refusal's closest passages and the query
+    log instead of paying for a second embedding call.
     """
     if reranker is _FROM_CONFIG:
         reranker = get_reranker()
@@ -84,7 +89,8 @@ def retrieve(
     candidate_k = candidate_k or config.CANDIDATE_K
 
     check_same_embedder(store, embedder)
-    query_vec = embedder.embed([question])[0]
+    if query_vec is None:
+        query_vec = embedder.embed([question])[0]
     dense = store.search(query_vec, candidate_k)
 
     # Refusal gate: anchored to dense cosine so its meaning never changes.

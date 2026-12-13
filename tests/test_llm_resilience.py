@@ -49,23 +49,67 @@ def test_all_keys_limited_waits_for_the_window_then_retries(monkeypatch):
     assert slept == [pytest.approx(8.5)]  # the shortest announced window, plus a margin
 
 
-def test_the_wait_is_capped_and_can_be_disabled(monkeypatch):
+def test_a_wait_longer_than_the_cap_falls_back_at_once(monkeypatch):
+    # Waiting 30 s for a window that reopens in 600 s only fails again: the
+    # next provider answers now instead.
+    monkeypatch.setattr(config, "GROQ_API_KEYS", ["k1"])
+    monkeypatch.setattr(config, "OPENROUTER_API_KEY", "o")
+    monkeypatch.setattr(config, "GROQ_MAX_WAIT_S", 30.0)
+    slept: list[float] = []
+    monkeypatch.setattr(llm.time, "sleep", slept.append)
+
+    def post(url, **kw):
+        if "groq" in url:
+            return _Resp(429, headers={"retry-after": "600"})
+        return _Resp(200, "from openrouter")
+
+    monkeypatch.setattr(llm.requests, "post", post)
+    assert llm.complete("q", order=["groq", "openrouter"]) == "from openrouter"
+    assert slept == []
+
+
+def test_a_reset_equal_to_the_cap_is_waited_for(monkeypatch):
+    # The half-second margin is ours, not Groq's: it must not push a reset
+    # that sits exactly on the cap over it.
+    monkeypatch.setattr(config, "GROQ_API_KEYS", ["k1"])
+    monkeypatch.setattr(config, "GROQ_MAX_WAIT_S", 30.0)
+    slept: list[float] = []
+    monkeypatch.setattr(llm.time, "sleep", slept.append)
+    replies = iter([_Resp(429, headers={"retry-after": "30"}), _Resp(200, "ok")])
+    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: next(replies))
+    assert llm.complete("q", order=["groq"]) == "ok"
+    assert slept == [30.5]
+
+
+def test_a_wait_within_the_cap_is_taken_and_can_be_disabled(monkeypatch):
     monkeypatch.setattr(config, "GROQ_API_KEYS", ["k1"])
     slept: list[float] = []
     monkeypatch.setattr(llm.time, "sleep", slept.append)
-    limited = _Resp(429, headers={"retry-after": "600"})
+    limited = _Resp(429, headers={"retry-after": "20"})
 
     monkeypatch.setattr(config, "GROQ_MAX_WAIT_S", 30.0)
     replies = iter([limited, _Resp(200, "ok")])
     monkeypatch.setattr(llm.requests, "post", lambda *a, **k: next(replies))
     assert llm.complete("q", order=["groq"]) == "ok"
-    assert slept == [30.0]
+    assert slept == [20.5]
 
     monkeypatch.setattr(config, "GROQ_MAX_WAIT_S", 0.0)
     monkeypatch.setattr(llm.requests, "post", lambda *a, **k: limited)
     with pytest.raises(llm.LLMError):
         llm.complete("q", order=["groq"])
-    assert slept == [30.0]  # no second wait when waiting is off
+    assert slept == [20.5]  # no second wait when waiting is off
+
+
+def test_a_cap_of_zero_never_waits_even_for_a_window_of_zero(monkeypatch):
+    # 0 = fall back at once: a 429 with "retry-after: 0" must not buy a sleep.
+    monkeypatch.setattr(config, "GROQ_API_KEYS", ["k1"])
+    monkeypatch.setattr(config, "GROQ_MAX_WAIT_S", 0.0)
+    slept: list[float] = []
+    monkeypatch.setattr(llm.time, "sleep", slept.append)
+    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: _Resp(429, headers={"retry-after": "0"}))
+    with pytest.raises(llm.LLMError):
+        llm.complete("q", order=["groq"])
+    assert slept == []
 
 
 def test_a_non_rate_limit_failure_does_not_wait(monkeypatch):

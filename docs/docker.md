@@ -76,7 +76,10 @@ docker compose build                              # copies web/dist into the ima
 docker compose --profile api up -d api
 ```
 
-Open http://localhost:8002 (the API serves the built UI). Without `web/dist` only the
+Open http://localhost:8002 (the API serves the built UI). Compose publishes it on
+127.0.0.1 only (`API_PORT` changes the host port); before opening it to other
+machines, set `ASK_RATE_LIMIT_PER_MINUTE` and, for script-only use, `RAG_API_KEY`
+(see `docs/react_ui.md`). Without `web/dist` only the
 JSON API is served. The API loads each index once and keeps it in memory, so after an
 `ingest` run restart it: `docker compose --profile api restart api`.
 
@@ -112,8 +115,9 @@ too; Docker Desktop provides it natively.
 - **Non-root user (uid 10001)**: limits what a compromised dependency could do.
   `index/` and `logs/` are created and owned by that user so fresh named volumes
   inherit write access.
-- **`.dockerignore`**: excludes `.env` and `.env.*` at any depth, `.claude/` (local
-  git worktrees, each with its own `.env`), `.venv`, `index/`, `cache/`, `logs/`, `.git`,
+- **`.dockerignore`**: excludes `.env`, `.env.*` and `.streamlit/secrets.toml` at any
+  depth, `.claude/` (local git worktrees, each with its own `.env`), `.vscode/`, `.venv`,
+  `index/`, `cache/`, `logs/`, `.git`,
   `__pycache__`, `web/node_modules/`, `data/filings/raw/` and the private working
   files git ignores (`_build/`, loose `.txt` notes and `.docx` files; the
   requirements lists are excepted). Keys never enter the image or the build context,

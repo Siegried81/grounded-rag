@@ -46,8 +46,8 @@ another embedding space.
 
 **Incremental ingest** (`ingest --incremental`). A file whose sha256 matches
 `index/<corpus>/manifest.json` keeps its chunks and vectors; new and changed files
-are rebuilt, removed ones dropped. Any change of chunker, size or model rebuilds
-everything. The result is byte-identical to a full build
+are rebuilt, removed ones dropped. Any change of chunker or its code, size or
+model rebuilds everything. The result is byte-identical to a full build
 (`tests/test_incremental_ingest.py`).
 
 ## 4. Indexes
@@ -60,9 +60,10 @@ with no visible error. At thousands of chunks a search takes milliseconds.
 **FAISS, Qdrant, Azure AI Search** (`VECTOR_INDEX`, off by default). Each one only
 proposes rows; the store scores them with its own cosine
 (`VectorStore._score_rows`), so `SCORE_THRESHOLD` keeps its meaning and only recall
-can change. FAISS HNSW (`rag/ann.py`) returns the brute-force top 20 for 876 of 878
+can change. FAISS HNSW (`rag/ann.py`) returns the brute-force top 20 for 873 of 875
 AI Act chunks and all 155 and 124 of the 10-K, which is why it stays off at this
-size. Qdrant (`rag/qdrant_index.py`) builds one collection per store. Azure AI
+size. Qdrant (`rag/qdrant_index.py`) builds one collection per store, named after a
+hash of its vectors and never deleted, so the app and the API can share a server. Azure AI
 Search (`rag/azure_search_index.py`) has not run on a real subscription
 ([`azure.md`](azure.md)).
 
@@ -171,7 +172,9 @@ min_grounding)` (default `VERIFY_MIN_GROUNDING` = 0.30) returns:
   does.
 - `ok` = no invalid citation, grounding >= bar, no unsupported figure.
   `strict_ok` = `ok`, no uncited sentence, no negation mismatch. The UI badge says
-  verified (`strict_ok`), partly verified (`ok` only) or issues found.
+  verified (`strict_ok`), partly verified (`ok` only) or issues found, and declined
+  when the model's own refusal (`is_refusal`) cites no missing source and states
+  no figure outside a refusal sentence.
 
 **Figures** are checked per sentence against the sources that sentence cites. Only a
 decimal part loses trailing zeros ("2.50" = "2.5"; "240" is not "24"), thousands
@@ -204,7 +207,7 @@ Each sentence citing a valid source is checked against each passage it cites wit
 All of them run the app's code path. The live ones are run by hand, never in CI.
 The §8.2 and §8.3 tables are the live run of 23 November 2026, scored with the
 rules of `docs/decisions.md`, 2026-11-23. Corpus: the English Regulation (EU)
-2024/1689 in 308 files and 878 chunks, plus the 10-K in two corpora, the six
+2024/1689 in 308 files and 875 chunks, plus the 10-K in two corpora, the six
 narrative Items (`filings_sections`, 155 chunks) and Item 8 (`filings_statements`,
 19 files, 124 chunks).
 
@@ -218,7 +221,7 @@ one, `MRR` the mean of `1/rank` of the first relevant result. Sets:
 
 | Corpus (hybrid, k=3) | Documents | Chunks | Questions | recall@3 | MRR | hit_rate@3 (95% CI) |
 |---|---:|---:|---:|---:|---:|---:|
-| `ai_act_sections` | 308 | 878 | 23 | 0.957 | 0.754 | 1.000 (0.857-1.000) |
+| `ai_act_sections` | 308 | 875 | 23 | 0.957 | 0.754 | 1.000 (0.857-1.000) |
 | `filings_sections` | 6 | 155 | 25 | 0.900 | 0.833 | 0.920 (0.750-0.978) |
 
 At `TOP_K = 5` (what the app runs): recall@5 1.000 / MRR 0.754 and 1.000 / 0.851.
@@ -234,7 +237,7 @@ a source hit can be a chunk with no figure in it.
 |--:|---:|---:|---:|---:|
 | 1 | 0.550 (0.342-0.742) | 0.550 | 0.400 (0.219-0.613) | 0.600 / 0.600 / 0.300 |
 | 3 | 0.600 (0.387-0.781) | 0.575 | 0.550 (0.342-0.742) | 0.900 / 0.717 / 0.550 |
-| 5 | 0.750 (0.531-0.888) | 0.610 | 0.650 (0.433-0.819) | 0.950 / 0.729 / 0.700 |
+| 5 | 0.700 (0.481-0.855) | 0.600 | 0.600 (0.387-0.781) | 0.950 / 0.729 / 0.750 |
 
 The statements are their own corpus because inside `filings_sections` they lowered
 the text figures, and cut as sentences each statement was one 2,300-character chunk
@@ -360,7 +363,10 @@ words. On Ollama, `llama3.2:3b` found 11 of 13 with 7 of 11 due dates right;
 Rates come from 20 to 40 records, so the scripts print a 95% Wilson interval
 (`rag/stats.py`): 3/3 reads as "above about 44%", not "certain". It measures
 sampling uncertainty, not run-to-run variance. Every query also writes one JSON
-line to `logs/queries.jsonl` (`rag/logging_utils.py`).
+line to `logs/queries.jsonl` (`rag/logging_utils.py`), from the CLI, the API and
+the Streamlit app. The line holds the full question and the file is never
+rotated, so on a public deployment it is user data: clear it, or point
+`config.QUERY_LOG_PATH` elsewhere.
 
 ## 9. Free-tier engineering (`rag/llm.py`, `config.py`)
 
@@ -372,9 +378,9 @@ organisations, and the next key is tried on a failure, so rotation multiplies th
 quota.
 
 **Honour the announced reset.** A 429 carries `retry-after` or
-`x-ratelimit-reset-*`. When every key is limited, the client sleeps until the
-shortest reset (at most `GROQ_MAX_WAIT_S`, 65 s) and tries once more, then falls
-back. Waiting beats falling back because a fallback mixes models in one result
+`x-ratelimit-reset-*`. When every key is limited and the shortest reset comes
+within `GROQ_MAX_WAIT_S` (65 s), the client sleeps until then and tries once
+more, then falls back. A longer reset (a daily quota) falls back at once. Waiting beats falling back because a fallback mixes models in one result
 set; `LLM_FALLBACK=false` pins a run to one provider (`docs/decisions.md`,
 2026-11-29).
 

@@ -17,13 +17,16 @@ Run with `uvicorn api.main:app --port 8002`. When `web/dist` exists (after
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
+import threading
 import time
+from collections import deque
 from functools import lru_cache
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -35,7 +38,9 @@ from rag.answer import answer_question, stream_answer
 from rag.embed import get_embedder
 from rag.ingest import document_paths, read_document
 from rag.lexical import BM25Index
+from rag.logging_utils import log_query
 from rag.nli import nli_summary
+from rag.rate_limit import allow
 from rag.retrieve import IndexMismatchError, retrieve
 from rag.store import VectorStore
 from rag.verify import extract_citations, verify_answer
@@ -60,7 +65,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=DEV_ORIGINS,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "X-API-Key"],
 )
 
 
@@ -299,7 +304,7 @@ class AskRequest(BaseModel):
     """
 
     corpus: str = Field(min_length=1)
-    question: str = Field(min_length=1, max_length=2000)
+    question: str = Field(min_length=1, max_length=config.MAX_QUESTION_CHARS)
     mode: Literal["hybrid", "dense"] | None = None
     top_k: int | None = Field(default=None, ge=1, le=10)
     use_mmr: bool | None = None
@@ -351,8 +356,10 @@ def _retrieve_step(req: AskRequest):
 
     t0 = time.perf_counter()
     try:
+        query_vec = embedder.embed([question])[0]
         retrieved = retrieve(
             question, store, embedder, top_k=top_k, bm25=bm25, mode=mode, use_mmr=use_mmr,
+            query_vec=query_vec,
         )
     except IndexMismatchError as exc:  # the index needs re-ingesting, not a running backend
         out["latency"]["retrieval_s"] = round(time.perf_counter() - t0, 3)
@@ -369,12 +376,16 @@ def _retrieve_step(req: AskRequest):
         return out, None, language
     out["latency"]["retrieval_s"] = round(time.perf_counter() - t0, 3)
 
+    # The gate's number (best dense cosine), logged for refusals too, as cli.py does.
+    try:
+        closest = store.search(query_vec, top_k if not retrieved else 1)
+    except Exception:  # noqa: BLE001 - a remote index may fail here; the answer still stands
+        closest = []
+    best = closest[0].score if closest else None
+    log_query(config.QUERY_LOG_PATH, question=question, corpus=req.corpus,
+              n_retrieved=len(retrieved), top_score=best, refused=not retrieved)
+
     if not retrieved:
-        try:
-            closest = store.search(embedder.embed([question])[0], top_k)
-        except Exception:
-            closest = []
-        best = closest[0].score if closest else None
         out["refused"] = True
         out["refusal"] = {
             "best_score": None if best is None else round(float(best), 4),
@@ -421,13 +432,14 @@ def _answered(out: dict, req: AskRequest, retrieved, answer, elapsed: float) -> 
         out["sources"] = _sources(retrieved, req.question, [])
         return out
     report = verify_answer(text, retrieved, min_grounding=config.VERIFY_MIN_GROUNDING)
+    declined = ui.answer_declined(text, report)
     out["answer"] = text
     out["sources"] = _sources(retrieved, req.question, extract_citations(text))
     out["verification"] = {
         "ok": report.ok,
         "strict_ok": report.strict_ok,
-        # The badge both UIs show, decided once here: verified, partial or issues.
-        "status": ui.verification_status(report.ok, report.strict_ok),
+        # The badge both UIs show, decided once here: verified, partial, issues or declined.
+        "status": ui.verification_status(report.ok, report.strict_ok, declined),
         "grounding_score": round(report.grounding_score, 4),
         "min_grounding": config.VERIFY_MIN_GROUNDING,
         "valid_citations": report.valid_citations,
@@ -441,6 +453,7 @@ def _answered(out: dict, req: AskRequest, retrieved, answer, elapsed: float) -> 
             report.grounding_score, config.VERIFY_MIN_GROUNDING, report.ok, lang=req.ui_lang,
             unsupported_numbers=report.unsupported_numbers,
             uncited=len(report.uncited_sentences), negated=len(report.negation_mismatches),
+            declined=declined,
         ),
         # null unless NLI_CHECK is on; reported beside `ok`, never changing it.
         "nli": nli_summary(text, retrieved),
@@ -448,7 +461,42 @@ def _answered(out: dict, req: AskRequest, retrieved, answer, elapsed: float) -> 
     return out
 
 
-@app.post("/api/ask")
+def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
+    """401 unless X-API-Key matches config.RAG_API_KEY; no check when it is unset.
+
+    Compared as utf-8 bytes: hmac.compare_digest raises TypeError on a non-ASCII
+    str, and Starlette decodes headers as latin-1, so "X-API-Key: \u00e9" would
+    otherwise be a 500 instead of a 401.
+    """
+    if config.RAG_API_KEY and not hmac.compare_digest(
+            (x_api_key or "").encode("utf-8"), config.RAG_API_KEY.encode("utf-8")):
+        raise HTTPException(401, "missing or invalid X-API-Key header")
+
+
+_clock = time.monotonic  # its own name, so a test can move it without touching asyncio's clock
+_rate_hits: dict[str, deque] = {}
+_rate_lock = threading.Lock()  # sync dependencies run in a thread pool
+
+
+def rate_limit(request: Request) -> None:
+    """429 once a client IP made ASK_RATE_LIMIT_PER_MINUTE asks in the last 60 s; off at 0.
+
+    A sliding window per IP; a rejected ask is not counted. Idle IPs are dropped
+    whenever a new one arrives, so the store holds only the last minute's
+    callers. Behind a proxy that hides client IPs every caller shares one
+    bucket, which still caps the spend on the LLM keys.
+    """
+    ip = request.client.host if request.client else "unknown"
+    with _rate_lock:
+        ok = allow(_rate_hits, ip, config.ASK_RATE_LIMIT_PER_MINUTE, _clock())
+    if not ok:
+        raise HTTPException(429, "rate limit exceeded; try again in a minute")
+
+
+_ASK_GUARDS = [Depends(rate_limit), Depends(require_api_key)]  # wrong-key guesses count too
+
+
+@app.post("/api/ask", dependencies=_ASK_GUARDS)
 def ask(req: AskRequest) -> dict:
     """Retrieve, answer and verify one question, mirroring app.py's `run_question`.
 
@@ -474,7 +522,7 @@ def _sse(event: str, data) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-@app.post("/api/ask/stream")
+@app.post("/api/ask/stream", dependencies=_ASK_GUARDS)
 def ask_stream(req: AskRequest) -> StreamingResponse:
     """Same as /api/ask, delivered as server-sent events while the model writes.
 

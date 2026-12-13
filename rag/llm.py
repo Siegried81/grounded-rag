@@ -6,8 +6,8 @@ providers (hosted free tiers first, local Ollama last) keeps the app answering
 when one backend is rate-limited or down.
 
 Two protections for free tiers: when every Groq key is rate-limited, the client
-waits for the window Groq announces (``config.GROQ_MAX_WAIT_S``) and retries
-once before falling back; and successful completions are cached on disk by an
+waits for the window Groq announces, when it reopens within
+``config.GROQ_MAX_WAIT_S``, and retries once before falling back; and successful completions are cached on disk by an
 exact hash of the request (``config.LLM_CACHE``), so a repeated question or a
 re-run evaluation costs no quota.
 
@@ -28,6 +28,7 @@ from collections.abc import Iterator
 import requests
 
 import config
+from rag.cache import atomic_write
 
 TIMEOUT_S = 60
 
@@ -109,7 +110,9 @@ def _openai_style_stream(url: str, key: str, model: str, prompt: str,
     returned, so a 429 or a bad key raises at the same point as in
     `_openai_style` and key rotation and provider fallback still apply. The
     body is server-sent events: one `data: {json}` line per delta, ending with
-    `data: [DONE]`.
+    `data: [DONE]`. An `error` event, or a body that ends before `[DONE]` or a
+    final `finish_reason`, raises (see `_stream_error`), so a cut reply is never
+    taken as whole.
     """
     resp = requests.post(
         url,
@@ -128,13 +131,31 @@ def _openai_style_stream(url: str, key: str, model: str, prompt: str,
             data = line[len("data:"):].strip()
             if data == "[DONE]":
                 return
-            choices = json.loads(data).get("choices") or [{}]
+            event = json.loads(data)
+            _stream_error(event)
+            choices = event.get("choices") or [{}]
             text = (choices[0].get("delta") or {}).get("content")
             if text:
                 yield text
-            _check_finish(choices[0].get("finish_reason"))
+            finish = choices[0].get("finish_reason")
+            _check_finish(finish)
+            if finish:  # some compatible servers close here without [DONE]
+                return
+        raise ValueError("stream ended before [DONE]")
 
     return deltas()
+
+
+def _stream_error(event: dict) -> None:
+    """Raise when a streamed event is an error rather than a delta.
+
+    Groq and OpenRouter send `{"error": ...}` mid-stream and Ollama sends
+    `{"error": "..."}`; neither carries text, so skipping them would accept the
+    reply cut at that point as complete and cache it. The provider's message is
+    left out of ours: it can name the account (an org id).
+    """
+    if event.get("error"):
+        raise ValueError("error event in the stream")
 
 
 _DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)(ms|h|m|s)")
@@ -178,9 +199,9 @@ def _groq(prompt: str, system: str | None, call=_openai_style):
 
     The free tier is rate-limited per key, so when a key fails (typically a 429)
     we try the next one. When every key was rate-limited and Groq announced when
-    its window resets, we wait that long (capped by ``config.GROQ_MAX_WAIT_S``)
-    and go round the keys once more; only then do we raise, letting `complete`
-    fall back to the next provider. The empty-keys case is handled by
+    its window resets within ``config.GROQ_MAX_WAIT_S``, we wait that long and go
+    round the keys once more; only then do we raise, letting `complete` fall
+    back to the next provider. A longer window is not waited for at all. The empty-keys case is handled by
     `complete`, which skips Groq when no key is set.
     """
     last_exc: Exception | None = None
@@ -198,9 +219,10 @@ def _groq(prompt: str, system: str | None, call=_openai_style):
                 if wait is not None:
                     waits.append(wait)
         all_limited = bool(waits) and len(waits) == len(config.GROQ_API_KEYS)
-        if round_ or not all_limited or config.GROQ_MAX_WAIT_S <= 0:
+        # A window that reopens after the cap would only fail again: fall back now.
+        if round_ or not all_limited or min(waits) > config.GROQ_MAX_WAIT_S:
             break
-        time.sleep(min(min(waits) + 0.5, config.GROQ_MAX_WAIT_S))
+        time.sleep(min(waits) + 0.5)
     raise last_exc if last_exc else RuntimeError("no Groq API keys configured")
 
 
@@ -254,7 +276,10 @@ def _ollama(prompt: str, system: str | None) -> str:
         timeout=TIMEOUT_S,
     )
     resp.raise_for_status()
-    return resp.json()["message"]["content"]
+    body = resp.json()
+    # "length": the reply hit num_predict or the context window, so it is cut.
+    _check_finish(body.get("done_reason"))
+    return body["message"]["content"]
 
 
 def _ollama_stream(prompt: str, system: str | None) -> Iterator[str]:
@@ -284,11 +309,14 @@ def _ollama_stream(prompt: str, system: str | None) -> Iterator[str]:
             if not line:
                 continue
             event = json.loads(line)
+            _stream_error(event)
             text = (event.get("message") or {}).get("content")
             if text:
                 yield text
             if event.get("done"):
+                _check_finish(event.get("done_reason"))
                 return
+        raise ValueError("stream ended before done")
 
     return deltas()
 
@@ -388,8 +416,9 @@ def stream(prompt: str, *, system: str | None = None,
     cache_path = _cache_path(names, prompt, system)
     cached = _cache_get(cache_path)
     if cached is not None:
-        _last.provider = cached[1]
         yield cached[0]
+        # Set on the thread whose next() ends the generator, as the live path does.
+        _last.provider = cached[1]
         return
     keys = {name: key for name, (_, key) in _provider_table().items()}
     openers = _stream_table()
@@ -472,8 +501,7 @@ def _cache_put(path, text: str, provider: str) -> None:
     if path is None:
         return
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"text": text, "provider": provider}, ensure_ascii=False),
-                        encoding="utf-8")
+        atomic_write(path, json.dumps({"text": text, "provider": provider},
+                                      ensure_ascii=False).encode("utf-8"))
     except OSError:
         pass
