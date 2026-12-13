@@ -231,7 +231,7 @@ parser "describe that" looks like "mention that providers pay".
   value still matches ("2 items" for 2.4). A clause that refers to the sources
   as "they" does not count as describing them.
 
-## 2026-11-23: Item 8 of the 10-K gets its own corpus, `filings_statements`
+## 2026-11-23: Item 8 of the 10-K gets its own corpus, `filings_statements` (updated 2026-12-13)
 
 - **What:** the 19 files of Item 8 (`scripts/extract_10k_item8.py`) live in
   `data/filings_statements/` (124 chunks), and `filings_sections` is back to the
@@ -255,6 +255,25 @@ parser "describe that" looks like "mention that providers pay".
 - **Scope:** the statements are a corpus to look figures up in, not financial
   analysis, and the app does not route between the two corpora. route-or-roam
   reads `filings_sections` and `ai_act_sections` only, so it is unaffected.
+- **2026-12-13, the year above the column names:** notes 4, 9 and 13 head a
+  table with two lines, a bare year ("2025") then the column names ("Cost | Fair
+  Value"). A chunk that started mid-table repeated only the second line, so its
+  rows read under the context line's fiscal year: 2024 rows passed for 2025
+  ones. The chunker now repeats the whole run of column lines when the last one
+  names no year; a dated line ("September 27, 2025 | September 28, 2024") is
+  still repeated alone. In `ai_act_sections`, a heading with no sentence after
+  it within the chunk size (recitals 40, 49 and 173) was a chunk of its own; it
+  now joins the next sentence: 875 chunks, was 878. The ingest manifest records
+  a hash of the chunking code (`chunker_code`), so `--incremental` rebuilds an
+  index cut by older code instead of mixing old and new chunks; every existing
+  index is rebuilt once. Numbers, same eval files, no LLM: `ai_act_sections`
+  and `filings_sections` unchanged; statements at k = 1 and 3 unchanged, at
+  k = 5 hit rate 0.750 to 0.700, MRR 0.610 to 0.600, `facts_in_top_5` 0.650 to
+  0.600 (one question: `f8-16` loses the cash-flow chunk to a lease note at
+  rank 5); with the cross-encoder, `facts_in_top_5` 0.700 to 0.750, the rest
+  unchanged. FAISS returns the brute-force top 20 for 873 of 875 AI Act chunks.
+  A live answer run (Groq, same prompt) still gets 15 of 20 right: `f8-16` is
+  lost, `f8-19` is gained. The published answer rows are the 2026-11-23 run.
 
 ## 2026-11-23: Every published figure recomputed against the code
 

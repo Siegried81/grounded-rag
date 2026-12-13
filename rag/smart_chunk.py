@@ -54,6 +54,16 @@ def _overlap_tail(sentences: list[str], overlap: int) -> list[str]:
     return tail
 
 
+def _only_headings(sentences: list[str]) -> bool:
+    """True for a short heading block: no closing punctuation, at most `_HEADING_MAX` chars.
+
+    The length bound keeps a long run of unpunctuated lines (a table of
+    contents) from growing into one chunk.
+    """
+    return (_joined_len(sentences) <= _HEADING_MAX
+            and not any(s.endswith((".", "!", "?", ":", ";")) for s in sentences))
+
+
 def smart_chunk_text(
     text: str,
     source: str,
@@ -66,7 +76,10 @@ def smart_chunk_text(
 
     When a chunk is full the next one starts with the trailing sentences that fit
     in `overlap` characters. A single sentence longer than `size` becomes its own
-    chunk rather than being split, so a word is never cut. Ids follow
+    chunk rather than being split, so a word is never cut. A heading ("Recital
+    (40)", a short line with no closing punctuation) is never a chunk on its
+    own: it carries no content, yet matched every question naming it. It stays
+    with the sentence that follows, even when that runs over `size`. Ids follow
     f"{corpus}:{source}:{ordinal}" like `rag.chunk`.
     """
     chunks: list[Chunk] = []
@@ -83,7 +96,7 @@ def smart_chunk_text(
         chunks.append(Chunk(f"{corpus}:{source}:{n}", body, source, n, corpus, meta))
 
     for sent in split_sentences(text):
-        if current and _joined_len([*current, sent]) > size:
+        if current and _joined_len([*current, sent]) > size and not _only_headings(current):
             emit()
             current = _overlap_tail(current, overlap)
             # Drop carried sentences until the new one fits (or none are left).
@@ -125,6 +138,7 @@ _COLS = re.compile(r"^(?:\d{4}|Years ended)$")
 _HEADING_MAX = 90
 _ROW_MAX = 700
 _TOTAL = re.compile(r"(?i)^(?:sub)?total")
+_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 
 
 def has_context_header(text: str) -> bool:
@@ -156,13 +170,20 @@ def chunk_contextual_text(
     """Pack whole lines of a `Context:`-headed document into chunks of at most `size` characters.
 
     Every chunk starts with the context line and the title (the first line after
-    it), then the last column line and, when the chunk begins on a table row,
+    it), then the last run of column lines and, when the chunk begins on a table row,
     the last group heading ("Operating expenses:"). A sub-total or total row
-    closes its group, so a heading is never carried past its own rows. Lines are
-    never split, so a figure stays next to its label; a line longer than the
-    room is cut at sentence boundaries by `smart_chunk_text` and each piece gets
-    the same top (only a single sentence longer than the room runs over `size`). Ids follow f"{corpus}:{source}:{ordinal}" and
-    `meta["kind"]` is "lines" for packed lines and "prose" for a cut paragraph.
+    closes its group, so a heading is never carried past its own rows. When the
+    last column line names no year ("Cost | Fair Value" under "2025"), the whole
+    run of column lines is kept: the last line alone would leave a later chunk's
+    rows without their year, read under the context line's fiscal year. A last
+    line that names its years ("September 27, 2025 | September 28, 2024") is
+    kept alone, as the extra line would only take room.
+
+    Lines are never split, so a figure stays next to its label. A line longer
+    than the room is cut at sentence boundaries by `smart_chunk_text`, and each
+    piece gets the same top; only a single sentence longer than the room runs
+    over `size`. Ids follow f"{corpus}:{source}:{ordinal}", and `meta["kind"]`
+    is "lines" for packed lines and "prose" for a cut paragraph.
     """
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     context = lines[0][len(CONTEXT_PREFIX):].strip()
@@ -172,7 +193,8 @@ def chunk_contextual_text(
     room = max(size - len(top) - 1, 1)
     chunks: list[Chunk] = []
     cur: list[str] = []
-    cols: str | None = None
+    cols: list[str] = []  # the last run of consecutive column lines
+    prev_kind = ""
     heading: str | None = None
     head_at_start: list[str] = []  # the sticky lines to put above `cur`
 
@@ -193,22 +215,26 @@ def chunk_contextual_text(
             emit()
             for piece in smart_chunk_text(line, source, corpus, size=room, overlap=0):
                 add(piece.text, "prose")
+            prev_kind = kind
             continue
         used = sum(len(s) + 1 for s in (*head_at_start, *cur))
         if cur and used + len(line) > room:
             emit()
         if not cur:
-            head_at_start = [s for s in (
-                cols if kind != "cols" else None,
-                heading if kind == "row" else None) if s]
+            # A chunk opening inside a column run still takes the lines above it.
+            sticky = cols if kind != "cols" or prev_kind == "cols" else []
+            if sticky and _YEAR.search(sticky[-1]):
+                sticky = sticky[-1:]
+            head_at_start = [*sticky, *([heading] if heading and kind == "row" else [])]
             if sum(len(s) + 1 for s in head_at_start) + len(line) > room:
                 head_at_start = []  # a line this long stands alone, without the extras
         cur.append(line)
         if kind == "cols":
-            cols = line
+            cols = [*cols, line] if prev_kind == "cols" else [line]
         elif kind == "heading":
             heading = line
         elif kind == "row" and _TOTAL.match(line):
             heading = None
+        prev_kind = kind
     emit()
     return chunks

@@ -1,7 +1,11 @@
 """Offline tests for sentence-aware chunking."""
 
+import re
 from itertools import pairwise
 
+import pytest
+
+import config
 from rag.smart_chunk import chunk_pages, smart_chunk_text, split_sentences
 
 TEXT = ("Alpha is first. Bravo is second! Charlie is third? Delta is fourth. "
@@ -148,3 +152,73 @@ def test_ingest_uses_the_contextual_chunker_only_for_context_headed_files(tmp_pa
     assert table[0].text.startswith(TOP)
     plain = _chunk_file(tmp_path / "p.txt", "c", "smart")
     assert [c.text for c in plain] == ["Plain prose. Second sentence."]
+
+
+def test_a_chunk_that_starts_mid_table_keeps_the_year_above_the_column_names():
+    # The year and the column names are two header lines: the second must not
+    # replace the first, or the 2024 rows read as 2025 ones.
+    rows = [f"Item {i}: {i},000 | {i}00" for i in range(6)]
+    text = "\n".join(["Context: C.", "", "Title", "2025", "Cost | Fair Value", *rows,
+                      "2024", "Cost | Fair Value", *rows])
+    chunks = chunk_contextual_text(text, "t.txt", "c", size=80)
+    second_table = False
+    for c in chunks:
+        lines = c.text.split("\n")
+        second_table = second_table or "2024" in lines
+        if any(ln.startswith("Item ") for ln in lines):
+            assert ("2024" if second_table else "2025") in lines, c.text
+
+
+def test_a_column_line_that_names_its_years_is_carried_alone():
+    # "Years ended" adds no year the dated line lacks, so only the dated line
+    # is repeated and the rows keep their room.
+    rows = [f"Item {i}: {i},000 | {i}00" for i in range(8)]
+    text = "\n".join(["Context: C.", "", "Title", "Years ended",
+                      "September 27, 2025 | September 28, 2024", *rows])
+    later = chunk_contextual_text(text, "t.txt", "c", size=90)[1:]
+    assert later
+    for c in later:
+        assert "September 27, 2025 | September 28, 2024" in c.text
+        assert "Years ended" not in c.text
+
+
+def _year_of_each_row(text: str) -> dict[str, str]:
+    """The bare year line each row sits under; a table headed "2025 | 2024" has none."""
+    year, prev, years = None, "", {}
+    for line in (ln.strip() for ln in text.splitlines() if ln.strip()):
+        if re.fullmatch(r"\d{4}", line):
+            year = line
+        elif ": " not in line and " | " in line and not re.fullmatch(r"\d{4}", prev):
+            year = None
+        elif ": " in line and year:
+            years.setdefault(line, year)
+        prev = line
+    return years
+
+
+@pytest.mark.parametrize("name", ["07_item8_note_4_financial_instruments.txt",
+                                  "07_item8_note_13_segment_information.txt"])
+def test_every_filing_chunk_names_the_year_of_its_rows(name):
+    path = config.DATA_DIR / "filings_statements" / name
+    text = path.read_text(encoding="utf-8-sig")
+    years = _year_of_each_row(text)
+    for c in chunk_contextual_text(text, name, "filings_statements"):
+        lines = c.text.split("\n")
+        at = next((i for i, ln in enumerate(lines) if i >= 2 and ln in years), None)
+        if at is not None:
+            first_row = lines[at]
+            shown = [ln for ln in lines[:at] if re.fullmatch(r"\d{4}", ln)]
+            assert shown and shown[-1] == years[first_row], (c.id, first_row, shown)
+
+
+def test_a_heading_is_never_a_chunk_of_its_own():
+    long = "word " * 200 + "end."
+    chunks = smart_chunk_text(f"Recital (40)\n\n{long}", "r.txt", "c", size=900, overlap=150)
+    assert all(c.text != "Recital (40)" for c in chunks)
+    assert chunks[0].text.startswith("Recital (40)")
+
+
+def test_a_run_of_unpunctuated_lines_still_splits():
+    toc = "\n\n".join(f"Section {i}" for i in range(60))
+    chunks = smart_chunk_text(toc, "toc.txt", "c", size=100, overlap=0)
+    assert len(chunks) > 1 and all(len(c.text) <= 100 for c in chunks)

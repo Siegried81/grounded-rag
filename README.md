@@ -173,7 +173,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
 ```
 
-1171 passing and 26 expected failures (known limits of the refusal rule), all
+1178 passing and 26 expected failures (known limits of the refusal rule), all
 offline
 (fake embedder, every HTTP call mocked). `ruff check` runs in CI too.
 
@@ -200,7 +200,7 @@ The scripts write to `logs/` (gitignored). The runs quoted below are kept in
 ## Results
 
 Hybrid retrieval, `openai/gpt-oss-120b` on Groq's free tier, on the corpora the
-repo ships (878 AI Act chunks, 155 10-K text chunks and 124 10-K statement chunks).
+repo ships (875 AI Act chunks, 155 10-K text chunks and 124 10-K statement chunks).
 The answer and red-team figures are the live run of 23 November 2026, one run each.
 
 **Retrieval** (`scripts/run_eval.py`, k = 3, each question labelled with the
@@ -222,7 +222,7 @@ ratio, which no passage prints, so the ceiling is 0.80.
 | -: | ----------------: | ---: | ----------------------: | -----------------------------------------------: |
 | 1 | 0.550 (0.342-0.742) | 0.550 | 0.400 (0.219-0.613) | 0.600 / 0.600 / 0.300 |
 | 3 | 0.600 (0.387-0.781) | 0.575 | 0.550 (0.342-0.742) | 0.900 / 0.717 / 0.550 |
-| 5 | 0.750 (0.531-0.888) | 0.610 | 0.650 (0.433-0.819) | 0.950 / 0.729 / 0.700 |
+| 5 | 0.700 (0.481-0.855) | 0.600 | 0.600 (0.387-0.781) | 0.950 / 0.729 / 0.750 |
 
 Answers on the 22 statements questions: 15 of 20 right, both unanswerable ones
 refused. `f8-04` took the cash line of a note instead of the balance sheet, and

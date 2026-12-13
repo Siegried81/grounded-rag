@@ -46,8 +46,8 @@ another embedding space.
 
 **Incremental ingest** (`ingest --incremental`). A file whose sha256 matches
 `index/<corpus>/manifest.json` keeps its chunks and vectors; new and changed files
-are rebuilt, removed ones dropped. Any change of chunker, size or model rebuilds
-everything. The result is byte-identical to a full build
+are rebuilt, removed ones dropped. Any change of chunker or its code, size or
+model rebuilds everything. The result is byte-identical to a full build
 (`tests/test_incremental_ingest.py`).
 
 ## 4. Indexes
@@ -60,7 +60,7 @@ with no visible error. At thousands of chunks a search takes milliseconds.
 **FAISS, Qdrant, Azure AI Search** (`VECTOR_INDEX`, off by default). Each one only
 proposes rows; the store scores them with its own cosine
 (`VectorStore._score_rows`), so `SCORE_THRESHOLD` keeps its meaning and only recall
-can change. FAISS HNSW (`rag/ann.py`) returns the brute-force top 20 for 876 of 878
+can change. FAISS HNSW (`rag/ann.py`) returns the brute-force top 20 for 873 of 875
 AI Act chunks and all 155 and 124 of the 10-K, which is why it stays off at this
 size. Qdrant (`rag/qdrant_index.py`) builds one collection per store. Azure AI
 Search (`rag/azure_search_index.py`) has not run on a real subscription
@@ -204,7 +204,7 @@ Each sentence citing a valid source is checked against each passage it cites wit
 All of them run the app's code path. The live ones are run by hand, never in CI.
 The §8.2 and §8.3 tables are the live run of 23 November 2026, scored with the
 rules of `docs/decisions.md`, 2026-11-23. Corpus: the English Regulation (EU)
-2024/1689 in 308 files and 878 chunks, plus the 10-K in two corpora, the six
+2024/1689 in 308 files and 875 chunks, plus the 10-K in two corpora, the six
 narrative Items (`filings_sections`, 155 chunks) and Item 8 (`filings_statements`,
 19 files, 124 chunks).
 
@@ -218,7 +218,7 @@ one, `MRR` the mean of `1/rank` of the first relevant result. Sets:
 
 | Corpus (hybrid, k=3) | Documents | Chunks | Questions | recall@3 | MRR | hit_rate@3 (95% CI) |
 |---|---:|---:|---:|---:|---:|---:|
-| `ai_act_sections` | 308 | 878 | 23 | 0.957 | 0.754 | 1.000 (0.857-1.000) |
+| `ai_act_sections` | 308 | 875 | 23 | 0.957 | 0.754 | 1.000 (0.857-1.000) |
 | `filings_sections` | 6 | 155 | 25 | 0.900 | 0.833 | 0.920 (0.750-0.978) |
 
 At `TOP_K = 5` (what the app runs): recall@5 1.000 / MRR 0.754 and 1.000 / 0.851.
@@ -234,7 +234,7 @@ a source hit can be a chunk with no figure in it.
 |--:|---:|---:|---:|---:|
 | 1 | 0.550 (0.342-0.742) | 0.550 | 0.400 (0.219-0.613) | 0.600 / 0.600 / 0.300 |
 | 3 | 0.600 (0.387-0.781) | 0.575 | 0.550 (0.342-0.742) | 0.900 / 0.717 / 0.550 |
-| 5 | 0.750 (0.531-0.888) | 0.610 | 0.650 (0.433-0.819) | 0.950 / 0.729 / 0.700 |
+| 5 | 0.700 (0.481-0.855) | 0.600 | 0.600 (0.387-0.781) | 0.950 / 0.729 / 0.750 |
 
 The statements are their own corpus because inside `filings_sections` they lowered
 the text figures, and cut as sentences each statement was one 2,300-character chunk
