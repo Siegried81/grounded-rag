@@ -421,13 +421,14 @@ def _answered(out: dict, req: AskRequest, retrieved, answer, elapsed: float) -> 
         out["sources"] = _sources(retrieved, req.question, [])
         return out
     report = verify_answer(text, retrieved, min_grounding=config.VERIFY_MIN_GROUNDING)
+    declined = ui.answer_declined(text, report)
     out["answer"] = text
     out["sources"] = _sources(retrieved, req.question, extract_citations(text))
     out["verification"] = {
         "ok": report.ok,
         "strict_ok": report.strict_ok,
-        # The badge both UIs show, decided once here: verified, partial or issues.
-        "status": ui.verification_status(report.ok, report.strict_ok),
+        # The badge both UIs show, decided once here: verified, partial, issues or declined.
+        "status": ui.verification_status(report.ok, report.strict_ok, declined),
         "grounding_score": round(report.grounding_score, 4),
         "min_grounding": config.VERIFY_MIN_GROUNDING,
         "valid_citations": report.valid_citations,
@@ -441,6 +442,7 @@ def _answered(out: dict, req: AskRequest, retrieved, answer, elapsed: float) -> 
             report.grounding_score, config.VERIFY_MIN_GROUNDING, report.ok, lang=req.ui_lang,
             unsupported_numbers=report.unsupported_numbers,
             uncited=len(report.uncited_sentences), negated=len(report.negation_mismatches),
+            declined=declined,
         ),
         # null unless NLI_CHECK is on; reported beside `ok`, never changing it.
         "nli": nli_summary(text, retrieved),

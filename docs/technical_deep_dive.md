@@ -171,7 +171,9 @@ min_grounding)` (default `VERIFY_MIN_GROUNDING` = 0.30) returns:
   does.
 - `ok` = no invalid citation, grounding >= bar, no unsupported figure.
   `strict_ok` = `ok`, no uncited sentence, no negation mismatch. The UI badge says
-  verified (`strict_ok`), partly verified (`ok` only) or issues found.
+  verified (`strict_ok`), partly verified (`ok` only) or issues found, and declined
+  when the model's own refusal (`is_refusal`) cites no missing source and states
+  no figure outside a refusal sentence.
 
 **Figures** are checked per sentence against the sources that sentence cites. Only a
 decimal part loses trailing zeros ("2.50" = "2.5"; "240" is not "24"), thousands

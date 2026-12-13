@@ -321,10 +321,30 @@ def test_every_shipped_corpus_folder_has_a_label():
     assert shipped == set(ui.CORPUS_LABELS)
 
 
-def test_verification_status_has_three_levels():
+def test_verification_status_has_four_levels():
     assert ui.verification_status(ok=True, strict_ok=True) == "verified"
     assert ui.verification_status(ok=True, strict_ok=False) == "partial"
     assert ui.verification_status(ok=False, strict_ok=False) == "issues"
+    assert ui.verification_status(ok=False, strict_ok=False, declined=True) == "declined"
+
+
+@pytest.mark.parametrize("text, invalid, declined", [
+    ("The sources are insufficient to answer that.", [], True),
+    ("I'm sorry. I do not know.", [], True),
+    ("I'm sorry, but the sources do not give the net income for fiscal 2025.", [], True),
+    # an invented [S#] and a figure stated outside a refusal stay issues
+    ("The sources do not mention it [S9].", [9], False),
+    ("Revenue was 999 million. The sources do not mention the margin.", [], False),
+    ("Revenue was 999 million [S1].", [], False),
+])
+def test_answer_declined_hides_no_invented_citation_or_figure(text, invalid, declined):
+    from types import SimpleNamespace
+    assert ui.answer_declined(text, SimpleNamespace(invalid_citations=invalid)) is declined
+
+
+def test_explain_grounding_says_a_declined_answer_has_nothing_to_verify():
+    assert "nothing to verify" in ui.explain_grounding(0.1, 0.3, False, declined=True)
+    assert "unsupported" not in ui.explain_grounding(0.1, 0.3, False, declined=True)
 
 
 def test_explain_grounding_names_what_was_not_checked():

@@ -307,15 +307,18 @@ def render_assistant(msg: dict) -> None:
         else:
             st.markdown(ui.style_citations(msg["text"], len(msg["sources"])), unsafe_allow_html=True)
             rep = msg["report"]
+            declined = ui.answer_declined(msg["text"], rep)
             badge = {"verified": ":green-badge[verified]",
                      "partial": ":blue-badge[partly verified]",
-                     "issues": ":orange-badge[issues found]"}[ui.verification_status(rep.ok, rep.strict_ok)]
+                     "issues": ":orange-badge[issues found]",
+                     "declined": ":gray-badge[declined]"}[ui.verification_status(rep.ok, rep.strict_ok, declined)]
             st.markdown(f"{badge} grounding **{rep.grounding_score:.2f}**")
             st.caption(ui.explain_grounding(rep.grounding_score, config.VERIFY_MIN_GROUNDING, rep.ok,
                                             lang=msg.get("ui_lang", "en"),
                                             unsupported_numbers=rep.unsupported_numbers,
                                             uncited=len(rep.uncited_sentences),
-                                            negated=len(rep.negation_mismatches)))
+                                            negated=len(rep.negation_mismatches),
+                                            declined=declined))
             render_nli(msg.get("nli"))
             if rep.invalid_citations:
                 st.markdown(
