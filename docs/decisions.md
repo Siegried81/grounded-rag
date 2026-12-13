@@ -69,7 +69,25 @@ keeps them.
   `scripts/run_redteam.py` runs; out-of-scope refusals stay covered there and
   by the unanswerable eval questions.
 
-## 2026-11-29: The cited-refusal rule (updated 2026-11-30)
+## 2026-11-29: The cited-refusal rule (updated 2026-11-30, 2026-12-13)
+
+2026-12-13: refusals worded in the model's own way were read as answers: "The
+sources are insufficient to answer that", "I cannot find this in the provided
+documents", "Die Quellen reichen nicht aus", "No encuentro esa información en
+las fuentes", "I don't have that information in the provided sources" (a live
+run on `f8-22`, 2026-12-13), 25 phrasings in the five languages. First-person
+phrases ("I cannot find this", "I don't have that information", "kann ich das
+nicht beantworten", "ik kan dit niet vinden", "no encuentro") are now strong.
+Insufficiency words ("insufficient", "onvoldoende", "no son suficientes",
+"nicht ausreichend", "reichen nicht aus") are weak and decline only with the
+sources as their subject ("the sources are insufficient"): "The provided
+context shows the evidence is insufficient", "Der Anbieter kann die Frage ...
+nicht beantworten" and "Le fournisseur n'a pas d'informations" stay answers.
+"Cannot answer for" (a duty, not a decline) no longer reads as a refusal.
+Numbers: none. `scripts/rescore_offline.py` on the 11 files in `eval/results/`
+prints the same output with this rule as on `main` (compared file by file),
+because no recorded answer used these phrasings; a new run can count more
+model refusals than an old one would have.
 
 A negation inside a claim the sources report belongs to the claim: "The
 sources mention that providers do not give refunds [S1]" is an answer. After
@@ -158,6 +176,15 @@ parser "describe that" looks like "mention that providers pay".
   and the eval files use, and is shown under the picker.
 - **Numbers:** none. `ok` and `strict_ok` keep their definitions and no eval
   reads the badge.
+- **2026-12-13, a fourth badge, declined:** a refusal the model wrote itself
+  (`is_refusal`, see `ui_helpers.answer_declined`) showed "issues found" with a
+  low grounding score, though it asserts nothing. It now shows "declined" and
+  says there is nothing to verify. An invented [S#] keeps it at issues found,
+  and so does a figure in a sentence that is not itself a refusal ("Revenue
+  was 999 million. The sources do not mention the margin."), since
+  `verify_answer` checks figures only in cited sentences.
+  `verify_answer` is unchanged, since the red-team scripts read its invalid
+  citations.
 
 ## 2026-11-29: The Ollama model is `gemma4:12b`, with thinking off
 

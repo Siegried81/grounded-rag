@@ -157,7 +157,8 @@ when `stream_answers` (`STREAM_ANSWERS`, default `true`) is set.
   an excerpt is only a window around it. Streamlit offers the same behind an "Open
   ... in full" panel under each source. Only bare `http(s)` URLs are made clickable,
   so a passage cannot hand the reader a `javascript:` target.
-- A verification badge (verified, partly verified or issues found) with its
+- A verification badge (verified, partly verified, issues found, or declined for a
+  refusal the model wrote) with its
   explanation, invalid citations and uncited claims and, when the NLI check is on,
   the share of cited sentences entailed by their passage (the badge stays the lexical
   verdict). A refusal panel shows the best score against the threshold and the

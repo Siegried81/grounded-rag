@@ -77,7 +77,8 @@ More: [technical deep dive](docs/technical_deep_dive.md) ·
   passages that only BM25 found come in too, so an exact article number is not lost.
 - **Verification on every answer**: invented source numbers, uncited claims, a
   lexical grounding score, and every figure checked against the sources its sentence
-  cites. The badge says verified, partly verified or issues found.
+  cites. The badge says verified, partly verified or issues found, or declined
+  when the model itself refused.
 - **Readable citations**: a source card shows the passage around the match, and its
   filename opens the whole document at that place.
 - **Prompt-injection fence**: retrieved text is wrapped in `<source id="S#">` blocks
@@ -172,7 +173,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
 ```
 
-1263 passing and 26 expected failures (known limits of the refusal rule), all
+1314 passing and 26 expected failures (known limits of the refusal rule), all
 offline
 (fake embedder, every HTTP call mocked). `ruff check` runs in CI too.
 

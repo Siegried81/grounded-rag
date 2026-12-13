@@ -146,6 +146,21 @@ def test_ask_flags_invalid_citation(setup, client, monkeypatch):
     assert body["verification"]["invalid_citations"] == [9]
 
 
+@pytest.mark.parametrize("text,status", [
+    # A refusal the model wrote asserts nothing: no "issues" badge for a low grounding score.
+    ("I do not know based on the provided sources.", "declined"),
+    ("Die Quellen reichen nicht aus.", "declined"),
+    # An invented citation is still an issue, refusal or not.
+    ("The sources are insufficient [S9].", "issues"),
+])
+def test_a_model_refusal_is_declined_not_issues(setup, client, monkeypatch, text, status):
+    monkeypatch.setattr(rag.llm, "complete", lambda prompt, system=None: text)
+    body = client.post("/api/ask", json={"corpus": "demo", "question": "logs?"}).json()
+    assert body["verification"]["status"] == status
+    if status == "declined":
+        assert "declined" in body["verification"]["explanation"]
+
+
 def test_ask_refusal_path_does_not_call_llm(setup, client, monkeypatch):
     setup["store"] = FakeStore([_r(1, 0.2), _r(2, 0.1)])
 

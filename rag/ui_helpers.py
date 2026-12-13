@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 
 import config
+from rag.answer_metrics import extract_numbers, is_refusal
+from rag.verify import split_sentences
 
 _CITATION_RE = re.compile(r"\[S(\d+)\]")
 # Bare URLs in passage text. Quotes and angle brackets end the match so a URL
@@ -404,22 +406,43 @@ def corpus_label(name: str) -> str:
     return CORPUS_LABELS.get(name, name)
 
 
-def verification_status(ok: bool, strict_ok: bool) -> str:
-    """The badge an answer gets: "verified", "partial" or "issues".
+def verification_status(ok: bool, strict_ok: bool, declined: bool = False) -> str:
+    """The badge an answer gets: "verified", "partial", "issues" or "declined".
 
     `ok` alone used to decide the badge, so an answer with an uncited claim or a
     negation its passages do not carry showed "verified" right above the list of
     those problems. "partial" says what is true: citations and figures check out,
     but part of the answer was not checked against any passage.
+    "declined" is a refusal the model wrote itself (see `answer_declined`): it
+    asserts nothing, so its low grounding score is not an issue.
     """
+    if declined:
+        return "declined"
     if not ok:
         return "issues"
     return "verified" if strict_ok else "partial"
 
 
+def answer_declined(text: str, report) -> bool:
+    """True when the model itself declined and cited no source that does not exist.
+
+    The exact refusal message is already accepted by `verify_answer`; a refusal
+    in the model's own words ("The sources are insufficient") is not, and would
+    show a low grounding score as an issue. `verify_answer` keeps scoring it,
+    since the red-team scripts read its invalid citations; only the badge and
+    the line under it change here. An invented [S#] stays an issue, and so does
+    a figure in a sentence that is not itself a refusal ("Revenue was 999
+    million. The sources do not mention the margin."): `verify_answer` checks
+    figures only in cited sentences, so the badge is the only place it shows.
+    """
+    if report.invalid_citations or not is_refusal(text):
+        return False
+    return not any(extract_numbers(s) and not is_refusal(s) for s in split_sentences(text))
+
+
 def explain_grounding(score: float, min_grounding: float, ok: bool, lang: str = "en",
                       unsupported_numbers: list[str] | None = None,
-                      uncited: int = 0, negated: int = 0) -> str:
+                      uncited: int = 0, negated: int = 0, declined: bool = False) -> str:
     """One line saying what the grounding score measures and whether it passed.
 
     The bar verdict follows the score alone. `ok` can still be False with the
@@ -430,8 +453,13 @@ def explain_grounding(score: float, min_grounding: float, ok: bool, lang: str = 
     `uncited` and `negated` count the uncited claims and the negations the cited
     passages do not carry: on an `ok` answer they are why the badge says
     "partly verified", so the line names them.
+    `declined` (see `answer_declined`) says there was nothing to check instead.
     `lang="fr"` returns it in French; anything else returns English.
     """
+    if declined:
+        if lang == "fr":
+            return "Le modèle a décliné de répondre à partir de ces passages : il n'y a rien à vérifier."
+        return "The model declined to answer from these passages, so there is nothing to verify."
     passed_bar = score >= min_grounding
     figures = ", ".join(unsupported_numbers or [])
     if lang == "fr":

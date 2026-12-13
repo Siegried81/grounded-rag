@@ -221,6 +221,63 @@ def test_answers_are_not_refusals(text):
     assert not is_refusal(text)
 
 
+@pytest.mark.parametrize("text", [
+    # The system prompt's own wording, and other phrasings models use to decline.
+    "The sources are insufficient to answer that question.",
+    "The provided sources are insufficient.",
+    "The sources are not sufficient to answer that.",
+    "I cannot find this in the provided documents.",
+    "Cela n'est pas indiqué dans les sources.",
+    "Je ne dispose pas d'assez d'informations.",
+    "De bronnen zijn onvoldoende om te antwoorden.",
+    "Daarover vind ik niets in de bronnen.",
+    "Ik kan dit niet vinden in de documenten.",
+    "Sorry, daar kan ik geen antwoord op geven.",
+    "No encuentro esa información en las fuentes.",
+    "Los fuentes no son suficientes para responder.",
+    "Das geht aus den Quellen nicht hervor.",
+    "Ich kann diese Frage anhand der Quellen nicht beantworten.",
+    "Die bereitgestellten Quellen sind nicht ausreichend.",
+    "Leider kann ich das nicht beantworten.",
+    "Die Quellen reichen nicht aus.",
+    "I’m sorry, but I don’t have that information in the provided sources.",
+    "I do not have this information.",
+    "Je n’ai pas cette information dans les sources.",
+    "Je ne dispose pas de cette information.",
+    "Ik heb die informatie niet in de bronnen.",
+    "No tengo esa información en las fuentes.",
+    "Diese Information habe ich nicht.",
+    "Ich habe diese Information nicht in den Quellen.",
+])
+def test_natural_refusals_in_five_languages(text):
+    assert is_refusal(text)
+
+
+@pytest.mark.parametrize("text", [
+    # The same words used for content: a claim, not a decline.
+    "Providers cannot find a derogation for high-risk systems in Article 6 [S1].",
+    "The capital buffer was not sufficient to cover the losses in 2024 [S1].",
+    "Les fonds propres ne sont pas suffisants pour couvrir ce risque [S1].",
+    "Die Rücklagen reichen nicht aus, um die Verluste zu decken [S1].",
+    "Las reservas no son suficientes para cubrir las pérdidas [S1].",
+    "De reserves zijn onvoldoende om de verliezen te dekken [S1].",
+    "The notified body cannot answer for the provider's own conformity assessment [S2].",
+    "The deployer does not have that information duty under Article 26 [S1].",
+    "Le fournisseur n'a pas cette information dans son registre [S1].",
+    # uncited: an insufficiency word whose subject is not the sources, or a
+    # third person who cannot answer, states a finding
+    "The provided context shows the evidence is insufficient to justify the exemption.",
+    "De verstrekte documentatie is onvoldoende volgens de bronnen voor naleving.",
+    "Según las fuentes, las reservas no son suficientes para cubrir el riesgo.",
+    "Laut den Quellen sind die Rücklagen unzureichend.",
+    "Der Anbieter kann die Frage der Haftung gemäss Art. 5 nicht beantworten.",
+    "Le fournisseur n'a pas d'informations sur les risques, selon l'article 13.",
+    "I can't find a reason to doubt the sources: revenue was 416 billion.",
+])
+def test_insufficiency_about_the_subject_is_not_a_refusal(text):
+    assert not is_refusal(text)
+
+
 def test_uncited_answer_with_later_refusal_phrase_is_a_refusal():
     assert is_refusal("Apple discloses many risks. The sources do not mention the figure.")
 
