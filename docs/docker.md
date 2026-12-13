@@ -76,7 +76,10 @@ docker compose build                              # copies web/dist into the ima
 docker compose --profile api up -d api
 ```
 
-Open http://localhost:8002 (the API serves the built UI). Without `web/dist` only the
+Open http://localhost:8002 (the API serves the built UI). Compose publishes it on
+127.0.0.1 only (`API_PORT` changes the host port); before opening it to other
+machines, set `ASK_RATE_LIMIT_PER_MINUTE` and, for script-only use, `RAG_API_KEY`
+(see `docs/react_ui.md`). Without `web/dist` only the
 JSON API is served. The API loads each index once and keeps it in memory, so after an
 `ingest` run restart it: `docker compose --profile api restart api`.
 

@@ -126,6 +126,70 @@ def test_stream_does_not_switch_model_after_text_was_shown(monkeypatch):
     assert got == ["half an "] and len(calls) == 1
 
 
+_SSE_ERROR = 'data: {"error": {"message": "upstream failed"}}'
+_NDJSON_ERROR = json.dumps({"error": "llama runner process has terminated"})
+
+
+@pytest.mark.parametrize("order,lines", [
+    (["groq"], _sse_lines("The fine is 35 mil")[:2] + [_SSE_ERROR]),
+    (["groq"], _sse_lines("The fine is 35 mil")[:2]),  # cut before [DONE]
+    (["ollama"], [json.dumps({"message": {"content": "The fine is 35 mil"}, "done": False}),
+                  _NDJSON_ERROR]),
+    (["ollama"], [json.dumps({"message": {"content": "The fine is 35 mil"}, "done": False})]),
+    (["ollama"], [json.dumps({"message": {"content": "The fine is 35 mil"}, "done": True,
+                              "done_reason": "length"})]),
+], ids=["sse-error-event", "sse-no-done", "ndjson-error-event", "ndjson-no-done", "ndjson-length"])
+def test_a_stream_cut_short_raises_and_is_not_cached(monkeypatch, tmp_path, order, lines):
+    # A partial figure ("35 mil") must never pass as a whole answer, nor be served
+    # again from the cache.
+    monkeypatch.setattr(config, "LLM_CACHE", True)
+    monkeypatch.setattr(config, "LLM_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(llm.requests, "post", lambda url, **kw: StreamResp(lines))
+    with pytest.raises(llm.LLMError, match="interrupted"):
+        list(llm.stream("hi", order=order))
+    assert not list((tmp_path / "cache").glob("*.json"))
+
+
+def test_a_stream_closed_after_a_stop_finish_is_whole(monkeypatch):
+    # Some OpenAI-compatible servers close the body after the final chunk without
+    # sending [DONE]; finish_reason "stop" already says the reply is complete.
+    final = 'data: ' + json.dumps({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+    lines = _sse_lines("The fine is 35 million.")[:2] + [final, ""]
+    monkeypatch.setattr(llm.requests, "post", lambda url, **kw: StreamResp(lines))
+    assert "".join(llm.stream("hi", order=["groq"])) == "The fine is 35 million."
+
+
+def test_a_stream_error_before_any_text_falls_back(monkeypatch):
+    def post(url, **kw):
+        if "groq" in url:
+            return StreamResp([_SSE_ERROR])
+        return StreamResp(_sse_lines("from openrouter"))
+
+    monkeypatch.setattr(llm.requests, "post", post)
+    assert "".join(llm.stream("hi", order=["groq", "openrouter"])) == "from openrouter"
+
+
+def test_ollama_whole_reply_cut_at_the_context_limit_falls_back(monkeypatch):
+    class Whole:
+        def __init__(self, body):
+            self._body = body
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self._body
+
+    def post(url, **kw):
+        if "api/chat" in url:
+            return Whole({"message": {"content": "The fine is 35 mil"}, "done": True,
+                          "done_reason": "length"})
+        return Whole({"choices": [{"message": {"content": "whole"}, "finish_reason": "stop"}]})
+
+    monkeypatch.setattr(llm.requests, "post", post)
+    assert llm.complete("hi", order=["ollama", "openrouter"]) == "whole"
+
+
 def test_stream_empty_reply_falls_through_and_all_failing_raises(monkeypatch):
     monkeypatch.setattr(llm.requests, "post", lambda url, **kw: StreamResp(_sse_lines()))
     with pytest.raises(llm.LLMError, match="empty reply"):
@@ -145,6 +209,27 @@ def test_a_streamed_reply_is_the_cached_reply_of_complete(monkeypatch, tmp_path)
     monkeypatch.setattr(llm.requests, "post", lambda *a, **k: pytest.fail("must be a cache hit"))
     assert llm.complete("q", system="s", order=["groq"]) == "A B"
     assert list(llm.stream("q", system="s", order=["groq"])) == ["A B"]
+
+
+def test_a_cached_stream_names_its_provider_on_the_thread_that_ends_it(monkeypatch):
+    # Starlette runs each next() of a sync generator on a pool thread, and
+    # stream_answer reads last_provider() after the last one, as the live path
+    # sets it. A cached reply must set it there too, not on the delta's thread.
+    import threading
+
+    monkeypatch.setattr(llm, "_cache_get", lambda path: ("A B", "groq"))
+    gen = llm.stream("q", order=["groq"])
+    got = {}
+    first = threading.Thread(target=lambda: got.setdefault("delta", next(gen)))
+    first.start(); first.join()
+
+    def finish():
+        got["rest"] = list(gen)
+        got["provider"] = llm.last_provider()
+
+    last = threading.Thread(target=finish)
+    last.start(); last.join()
+    assert got == {"delta": "A B", "rest": [], "provider": "groq"}
 
 
 # --- rag.answer.stream_answer ---------------------------------------------------

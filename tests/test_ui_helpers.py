@@ -32,6 +32,14 @@ def test_highlight_terms_escapes_html_before_marking():
     assert "<mark>santé</mark>" in out
 
 
+@pytest.mark.parametrize("term", ["amp", "quot", "lt", "gt", "x27"])
+def test_highlight_never_marks_inside_an_html_entity(term):
+    # Matching on the escaped text once turned "R&D" into "R&<mark>amp</mark>;D".
+    out = ui.highlight_terms('R&D, "a" < b > c\'s', [term])
+    assert "<mark>" not in out
+    assert out == ui.highlight_terms('R&D, "a" < b > c\'s', [])
+
+
 def test_highlight_terms_without_terms_only_escapes():
     assert ui.highlight_terms("a < b", []) == "a &lt; b"
 
@@ -189,6 +197,15 @@ def test_build_limitations_uses_live_settings():
     assert "BM25" in text
     assert "multi-hop" in text and "scanned" in text and "re-ranker" in text
     assert "BM25" not in " ".join(ui.build_limitations(0.42, 0.3, has_bm25=False))
+
+
+@pytest.mark.parametrize("lang", ["en", "fr"])
+def test_limitations_do_not_deny_a_reranker_that_is_on(monkeypatch, lang):
+    monkeypatch.setattr(config, "RERANKER", "cross_encoder")
+    text = " ".join(ui.build_limitations(0.42, 0.3, has_bm25=True, lang=lang))
+    assert "No cross-encoder" not in text and "Pas de re-classement" not in text
+    assert "cross-encoder" in text
+    assert len(ui.build_limitations(0.42, 0.3, True, lang=lang)) == 9
 
 
 def test_llm_error_hint_names_env_vars():

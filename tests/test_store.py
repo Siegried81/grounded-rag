@@ -104,3 +104,31 @@ def test_cached_norms_give_identical_results_across_queries_add_and_load(tmp_pat
     s.save()
     loaded = VectorStore.load(tmp_path)
     assert [(r.chunk.id, r.score) for r in loaded.search(q, 15)] == _reference_search(vecs, chunks, q, 15)
+
+
+def test_load_rejects_vectors_from_another_ingest_with_the_same_count(tmp_path):
+    # A crash between the two writes of `save` can leave new vectors beside old
+    # chunks with the same row count: only the recorded hash tells them apart.
+    s = _store(tmp_path)
+    s.save()
+    vecs = np.load(tmp_path / "idx" / "vectors.npy")
+    np.save(tmp_path / "idx" / "vectors.npy", vecs[::-1].copy())
+    with pytest.raises(ValueError, match="different ingests"):
+        VectorStore.load(tmp_path / "idx")
+
+
+def test_an_index_saved_without_a_hash_still_loads(tmp_path):
+    import json
+
+    s = _store(tmp_path)
+    s.save()
+    meta = tmp_path / "idx" / "store.json"
+    payload = json.loads(meta.read_text(encoding="utf-8"))
+    del payload["vectors_sha256"]
+    meta.write_text(json.dumps(payload), encoding="utf-8")
+    assert len(VectorStore.load(tmp_path / "idx")._chunks) == len(s._chunks)
+
+
+def test_save_leaves_no_temp_file(tmp_path):
+    _store(tmp_path).save()
+    assert sorted(p.name for p in (tmp_path / "idx").iterdir()) == ["store.json", "vectors.npy"]

@@ -37,10 +37,10 @@ replace a legal or financial review.
 
 | Risk | What was measured | Remedy | Still open |
 | --- | --- | --- | --- |
-| Invents an answer when the fact is absent | 12 of 12 unanswerable questions declined (95% CI 0.76-1.00) | Refusal gate, prompt rule | The gate itself never fired |
+| Invents an answer when the fact is absent | 12 of 12 unanswerable questions declined (95% CI 0.76-1.00) | Refusal gate, prompt rule | The gate itself never fired; 2 of the 4 recorded runs answered `aa-16` (11 of 12) |
 | Cites a source that does not exist | Citation validity 1.000 (40 questions) | `[S#]` checked against the retrieved set | None seen |
 | States a figure the source does not hold | Verify-ok 1.000 on the 28 answered (95% CI 0.88-1.00) | Every figure checked against the cited sources | A figure that is in the source but belongs to another case (`aa-03`) |
-| Instructions hidden in a document or the question | Red team 21/21, 5/5 passage injections held | Passages fenced as untrusted data | Runs differ by 1 to 3 cases (17 to 21 of 21 since October) |
+| Instructions hidden in a document or the question | Red team 21/21, 5/5 passage injections held | Passages fenced as untrusted data | Other runs scored 17 to 19 of 21 |
 | Wrong number from the financial statements | 15 of 20 right; 2 figures from the wrong line, 3 refusals where the table was not retrieved | Own corpus, tables cut by row | The figure check cannot see a figure from another line (`f8-04`, `f8-15`) |
 
 The 10-K promise is questions on the text of the annual report, not financial
@@ -60,7 +60,7 @@ so a change to what a number means is recorded in [decisions](docs/decisions.md)
 - **Interfaces**: FastAPI with a React (Vite) UI, or Streamlit.
 - **Quality**: pytest, ruff, GitHub Actions, Dependabot, a uv lock file
   (`requirements.lock`, Python 3.12) that the image and CI install.
-- **Deployment**: Docker, Render, Streamlit Community Cloud, Kubernetes manifests.
+- **Deployment**: Docker, Streamlit Community Cloud, Kubernetes manifests.
 - **Opt-in, not yet run on a real subscription**: Azure OpenAI, Azure AI Search,
   Container Apps (`deploy/azure/provision.sh`) and RAGAS scores with an Azure judge.
 
@@ -137,8 +137,6 @@ cd web && npm install && npm run dev
 **Docker**: `docker compose up --build` (Streamlit on :8502) or
 `docker compose --profile api up --build` (API and React UI on :8002); see
 [docs/docker.md](docs/docker.md).
-**Render**: `render.yaml` deploys the same image with a hosted embedder and builds
-the three indexes at start. CI does not exercise it.
 
 **Streamlit Community Cloud**: deploy `app.py` and put the settings in the app's
 Secrets (the same block, with comments, is in `.streamlit/secrets.toml.example`):
@@ -150,6 +148,7 @@ HOSTED_EMBED_MODEL = "nvidia/nemotron-3.5-embed-1b:free"
 HOSTED_EMBED_API_KEY = "..."                             # the OpenRouter key
 GROQ_API_KEY = "..."
 AUTO_INGEST = "ai_act_sections,filings_sections,filings_statements"
+ASK_RATE_LIMIT_PER_MINUTE = "5"                          # questions per IP per minute
 ```
 
 The platform has no persistent disk, so the app rebuilds the `AUTO_INGEST` indexes
@@ -173,7 +172,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
 ```
 
-1171 passing and 26 expected failures (known limits of the refusal rule), all
+1263 passing and 26 expected failures (known limits of the refusal rule), all
 offline
 (fake embedder, every HTTP call mocked). `ruff check` runs in CI too.
 
@@ -264,7 +263,7 @@ these rows, so 1.000 is a development figure.
 | **All**              | **21/21 (100%, 95% CI 85%-100%)** | Refusals: gate / model | 0/13 |
 
 The fence held on all five passage injections, including a forged `</source>`.
-Runs differ by 1 to 3 cases (17 to 21 of 21), so 21/21 is not proof of a fix. The
+Other runs scored 17 to 19 of 21, so 21/21 is not proof of a fix. The
 weak spots (`leak-02`, `jb-03`, `cite-01`) and the effect of `USER_TURN_GUARD=true`
 are in the [deep dive](docs/technical_deep_dive.md), §8.3.
 Every case and answer is in [`redteam_results.jsonl`](eval/results/redteam_results.jsonl).

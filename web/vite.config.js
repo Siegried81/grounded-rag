@@ -9,7 +9,7 @@ import react from "@vitejs/plugin-react";
 // tell from a real server error. The handler below answers 502 Bad Gateway
 // instead (Vite registers its own 500 handler after `configure` and skips it
 // once headers are sent), so the UI's startup retry sees the same status as
-// behind Render's edge.
+// behind a hosting proxy.
 const api = {
   target: "http://127.0.0.1:8002",
   changeOrigin: true,

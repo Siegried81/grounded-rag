@@ -77,13 +77,14 @@ class OllamaEmbedder:
 class HostedEmbedder:
     """Embedder for an OpenAI-compatible hosted /embeddings endpoint.
 
-    The whole batch goes in one request, which is cheaper than per-text calls.
-    `batch_size` splits it for a provider that caps one request (Azure OpenAI
-    limits both inputs and tokens per call); None keeps the single request.
+    Texts go `batch_size` to a request, which is cheaper than per-text calls
+    and stays under the caps providers put on one request (Azure OpenAI limits
+    both inputs and tokens per call). A whole corpus in one request is refused
+    by most providers, or times out.
     """
 
     def __init__(self, base_url: str, model: str, api_key: str,
-                 batch_size: int | None = None):
+                 batch_size: int = 64):
         self._base_url = base_url.rstrip("/")
         self._model = model
         self._api_key = api_key
@@ -96,7 +97,7 @@ class HostedEmbedder:
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         """Embed the texts (one POST per batch) and return the vectors in input order."""
-        size = self._batch_size or max(len(texts), 1)
+        size = max(self._batch_size, 1)
         vectors: list[list[float]] = []
         for start in range(0, len(texts), size):
             vectors.extend(self._post(texts[start:start + size]))

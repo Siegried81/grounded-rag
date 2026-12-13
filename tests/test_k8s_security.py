@@ -119,3 +119,46 @@ def test_ollama_models_sit_in_its_home(name, pod):
                 assert home and mount["mountPath"] == f"{home.rstrip('/')}/.ollama", (
                     f"{name}: models at {mount['mountPath']} but HOME is {home!r}"
                 )
+
+
+@pytest.mark.parametrize(("name", "pod"), PODS, ids=[n for n, _ in PODS])
+def test_every_container_meets_the_restricted_pod_security_standard(name, pod):
+    """The rest of the "restricted" profile: no privilege escalation, no Linux
+    capabilities, and the runtime's default seccomp filter. ollama had the first
+    two; the app containers had none of them."""
+    for container in _containers(pod):
+        own = container.get("securityContext") or {}
+        assert own.get("allowPrivilegeEscalation") is False, f"{name}: {container['name']}"
+        assert (own.get("capabilities") or {}).get("drop") == ["ALL"], f"{name}: {container['name']}"
+        seccomp = _effective(pod, container, "seccompProfile") or {}
+        assert seccomp.get("type") == "RuntimeDefault", f"{name}: {container['name']}"
+
+
+def test_pods_sharing_a_read_write_once_volume_land_on_one_node():
+    """A ReadWriteOnce claim mounts on one node only, so every pod sharing it needs
+    a required podAffinity, on the node hostname, that selects the other pods."""
+    docs = [d for path in sorted(K8S.glob("*.yaml"))
+            for d in yaml.safe_load_all(path.read_text(encoding="utf-8")) if d]
+    rwo = {d["metadata"]["name"] for d in docs if d["kind"] == "PersistentVolumeClaim"
+           and "ReadWriteOnce" in d["spec"]["accessModes"]}
+    users = {}
+    for d in docs:
+        spec = _pod_spec(d)
+        for v in (spec or {}).get("volumes", []):
+            claim = v.get("persistentVolumeClaim", {}).get("claimName")
+            if claim in rwo:
+                users.setdefault(claim, []).append(d)
+    shared = [d for pods in users.values() if len(pods) > 1 for d in pods]
+    assert shared, "no ReadWriteOnce claim is shared: drop this test or the affinity"
+    for d in shared:
+        labels = d["spec"]["template"]["metadata"]["labels"]
+        terms = (_pod_spec(d).get("affinity", {}).get("podAffinity", {})
+                 .get("requiredDuringSchedulingIgnoredDuringExecution", []))
+        name = d["metadata"]["name"]
+        assert any(t["topologyKey"] == "kubernetes.io/hostname"
+                   and t["labelSelector"]["matchLabels"].items() <= labels.items()
+                   for t in terms), f"{name} can land on another node than its volume"
+        others = [o for o in shared if o is not d]
+        assert all(t["labelSelector"]["matchLabels"].items()
+                   <= o["spec"]["template"]["metadata"]["labels"].items()
+                   for t in terms for o in others), f"{name}'s affinity misses a pod"

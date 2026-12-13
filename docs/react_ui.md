@@ -53,6 +53,14 @@ restart after changing anything in `web/src`.
 With Docker: build the UI on the host first (the image has no Node toolchain), then
 `docker compose --profile api up --build` and open http://localhost:8002.
 
+Every ask spends LLM quota, so two guards sit on `/api/ask` and `/api/ask/stream`,
+both off by default. `ASK_RATE_LIMIT_PER_MINUTE` caps asks per client IP over a
+sliding minute (429 past it). `RAG_API_KEY` makes callers send `X-API-Key` (401
+without it). The bundled UI sends no key, because a key in a browser bundle is
+public: set it for an API-only deploy, and put a login at the reverse proxy when
+the UI itself goes public. Behind a proxy that hides client IPs (uvicorn without
+`--proxy-headers`), every caller shares one bucket.
+
 ## API
 
 | Method | Path | Purpose |

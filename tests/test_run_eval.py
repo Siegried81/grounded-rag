@@ -140,6 +140,16 @@ def test_facts_in_passages_matches_exact_figures_not_near_ones(run_eval):
     assert facts(eps, ["Diluted: 17.46 | 6.08"]) is False
 
 
+def test_a_figure_followed_by_a_comma_or_full_stop_in_prose_is_found(run_eval):
+    facts = run_eval.facts_in_passages
+    item = {"key_facts": [["416,161 million"]]}
+    assert facts(item, ["Net sales were $416,161, up from $391,035."]) is True
+    assert facts(item, ["Net sales were $416,161."]) is True
+    assert facts(item, ["Net sales were 416,1610 in total"]) is False
+    assert facts(item, ["Net sales were 416,161,000 in total"]) is False
+    assert facts({"key_facts": [["7.46"]]}, ["EPS was 7.46, against 6.08."]) is True
+
+
 def test_facts_in_passages_needs_every_fact_and_ignores_questions_without_any(run_eval):
     both = {"key_facts": [["10 million"], ["20 million"]]}
     assert run_eval.facts_in_passages(both, ["a: 10 | 5", "b: 20 | 5"]) is True

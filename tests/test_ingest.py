@@ -89,3 +89,16 @@ def test_ensure_index_fails_loudly_on_an_empty_corpus(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="No documents"):
         ensure_index("demo")
     assert not config.index_path("demo").exists()
+
+
+def test_a_bom_does_not_hide_the_context_header(tmp_path):
+    # Notepad and Word can save UTF-8 with a BOM; the statements file was then
+    # packed as prose and its table flattened into one blob.
+    from rag.ingest import _chunk_file
+
+    text = "Context: Apple 10-K, fiscal year 2025\nBalance sheet\nCash: 1\nDebt: 2\n"
+    plain, bom = tmp_path / "a.txt", tmp_path / "b.txt"
+    plain.write_text(text, encoding="utf-8")
+    bom.write_text(text, encoding="utf-8-sig")
+    assert [c.text for c in _chunk_file(bom, "x", "smart")] == \
+        [c.text for c in _chunk_file(plain, "x", "smart")]
