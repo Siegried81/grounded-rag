@@ -81,6 +81,77 @@ def test_ensure_index_rebuilds_a_half_written_index(tmp_path, monkeypatch):
     assert (config.index_path("demo") / "vectors.npy").is_file()
 
 
+def _replace_a_with_b(tmp_path, monkeypatch):
+    """An indexed one-file corpus whose file is then swapped for another one."""
+    from rag.ingest import ingest_corpus
+
+    _corpus_on_disk(tmp_path, monkeypatch)
+    ingest_corpus("demo")
+    folder = tmp_path / "data" / "demo"
+    (folder / "a.txt").unlink()
+    (folder / "b.txt").write_text("Importers check the CE marking before sale.",
+                                  encoding="utf-8")
+
+
+def _fail_on(name, write):
+    """An `atomic_write` that raises for the file called `name` only."""
+    def fake(path, data):
+        if path.name == name:
+            raise OSError("disk full")
+        write(path, data)
+    return fake
+
+
+@pytest.mark.parametrize("crash_at", ["bm25.json", "manifest.json", "store.json"])
+def test_a_crash_while_writing_leaves_no_index(tmp_path, monkeypatch, crash_at):
+    """The BM25 file keeps its own copy of the chunks. A re-ingest that died
+    between the store and BM25 writes used to leave the old keyword index beside
+    the new vectors, still citing a removed document. The store must only count
+    as present once every file of the build is written, so `ensure_index`
+    rebuilds instead."""
+    import rag.cache
+    import rag.lexical
+    import rag.store
+    from rag.ingest import ingest_corpus
+    from rag.lexical import BM25Index
+    from rag.store import VectorStore
+
+    _replace_a_with_b(tmp_path, monkeypatch)
+    with monkeypatch.context() as m:
+        for module in (rag.cache, rag.lexical, rag.store):
+            m.setattr(module, "atomic_write", _fail_on(crash_at, module.atomic_write))
+        with pytest.raises(OSError, match="disk full"):
+            ingest_corpus("demo")
+
+    assert not VectorStore.exists(config.index_path("demo"))
+    assert ensure_index("demo") is True
+    sources = {c.source for c in BM25Index.load(config.bm25_path("demo"))._chunks}
+    assert sources == {"b.txt"}
+
+
+def test_a_crash_while_building_keeps_the_old_index(tmp_path, monkeypatch):
+    """Nothing on disk changes until every file of the new build is ready, so a
+    Job killed while building (out of memory, evicted) leaves the old index
+    serving, consistent with its BM25 file."""
+    from rag.ingest import ingest_corpus
+    from rag.lexical import BM25Index
+    from rag.store import VectorStore
+
+    _replace_a_with_b(tmp_path, monkeypatch)
+
+    def crash(cls, chunks):
+        raise MemoryError
+
+    with monkeypatch.context() as m:
+        m.setattr(BM25Index, "build", classmethod(crash))
+        with pytest.raises(MemoryError):
+            ingest_corpus("demo")
+
+    store = VectorStore.load(config.index_path("demo"))
+    assert {c.source for c in store._chunks} == {"a.txt"}
+    assert {c.source for c in BM25Index.load(config.bm25_path("demo"))._chunks} == {"a.txt"}
+
+
 def test_ensure_index_fails_loudly_on_an_empty_corpus(tmp_path, monkeypatch):
     """An empty folder raises instead of writing an index that refuses everything."""
     _corpus_on_disk(tmp_path, monkeypatch)

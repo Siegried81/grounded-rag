@@ -84,6 +84,15 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+          # Measured: 49-87 MB per corpus with 768-dim vectors; 2Gi leaves room
+          # for EMBED_PROVIDER=sentence_transformers, a model in the process.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
           # All three corpora: the UIs offer each of them, and a missing index is an
           # error at question time.
           command:
@@ -153,6 +162,15 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+          # Measured: 78-103 MB with the three indexes loaded, about 710 MB with
+          # RERANKER=cross_encoder; 2Gi leaves room for an in-process model.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
           command:
             - python
             - -m
@@ -252,6 +270,15 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+          # Measured: 78-103 MB with the three indexes loaded, about 710 MB with
+          # RERANKER=cross_encoder; 2Gi leaves room for an in-process model.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
           command:
             - python
             - -m
@@ -350,6 +377,15 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+          # gemma4:12b is 8 GB plus its context cache; llama3.2:3b on a CPU-only
+          # host is 2 GB. The limit keeps a model from taking the whole node.
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "4"
+              memory: 12Gi
           ports:
             - containerPort: 11434
           volumeMounts:

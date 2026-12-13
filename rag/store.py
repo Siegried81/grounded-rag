@@ -223,6 +223,17 @@ class VectorStore:
                      json.dumps(payload, ensure_ascii=False).encode("utf-8"))
 
     @classmethod
+    def discard(cls, index_dir: Path) -> None:
+        """Delete the chunks file, so `exists` is False until the next `save`.
+
+        A caller that writes files belonging with this store (the BM25 index,
+        the ingest manifest) calls this first and `save` last: a crash in
+        between then leaves no store, which is rebuilt, instead of a store
+        beside files from another build.
+        """
+        (Path(index_dir) / _META_FILE).unlink(missing_ok=True)
+
+    @classmethod
     def exists(cls, index_dir: Path) -> bool:
         """Whether `save` has written both files of a store into `index_dir`.
 

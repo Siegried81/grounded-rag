@@ -25,6 +25,16 @@ is the "build the index once" shape. A Deployment would restart it forever.
 Compose mounted `./data` read-only. Here the data is assumed baked into the image; if
 you keep corpora outside, add a read-only PVC mounted at `/app/data`.
 
+Every container sets requests and limits. The app, the api and the Job request 256Mi
+and 100m CPU, with a cap of 2Gi and 2 CPUs. With the three indexes loaded the app and
+the api used 78 to 103 MB, and about 710 MB with `RERANKER=cross_encoder`. The Job
+peaked at 87 MB building the largest corpus with 768-dim vectors. `rag-ollama` requests
+1Gi with a cap of 12Gi and 4 CPUs, room for `gemma4:12b` (8 GB) and its context cache.
+On a smaller node, lower that cap and use `llama3.2:3b`. A model that doesn't fit gets
+the pod killed, and `kubectl describe pod` then shows `OOMKilled`. A Job killed while
+it writes an index leaves that corpus with no index, rather than half of two builds;
+run the Job again with `kubectl delete job rag-ingest && kubectl apply -f grounded-rag.yaml`.
+
 `rag-index` and `rag-logs` are ReadWriteOnce PVCs mounted by three pods (the Job, the
 app, the api). A ReadWriteOnce volume mounts on one node only, so those pods carry the
 label `rag-data: shared` and a required podAffinity on `kubernetes.io/hostname`: on a

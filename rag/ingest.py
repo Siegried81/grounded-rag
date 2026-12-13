@@ -222,11 +222,8 @@ def ingest_corpus(corpus: str, embedder=None, chunker: str | None = None,
 
     store = VectorStore(config.index_path(corpus), embedder.model)
     store.add(chunks, vectors)
-    store.save()
-
     # Keyword index alongside the vectors, so `ask` can fuse both channels.
-    BM25Index.build(chunks).save(config.bm25_path(corpus))
-
+    bm25 = BM25Index.build(chunks)
     counts: dict[str, int] = {}
     for c in chunks:
         counts[c.source] = counts.get(c.source, 0) + 1
@@ -234,7 +231,16 @@ def ingest_corpus(corpus: str, embedder=None, chunker: str | None = None,
         "settings": settings,
         "files": {name: {"sha256": h, "chunks": counts.get(name, 0)} for name, h in hashes.items()},
     }
+
+    # Everything is built before the old index is touched, so a build that dies
+    # earlier leaves it serving. Then the old chunks file goes first and the store
+    # is written last: until `save` returns, `VectorStore.exists` is False, so a
+    # crash during these writes leaves an index that is rebuilt, never a BM25 file
+    # or manifest beside a store from another build.
+    VectorStore.discard(config.index_path(corpus))
+    bm25.save(config.bm25_path(corpus))
     atomic_write(manifest_path(corpus), json.dumps(manifest, indent=1).encode("utf-8"))
+    store.save()
 
     if report is not None:
         report.update(
