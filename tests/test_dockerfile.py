@@ -53,14 +53,3 @@ def test_editor_and_agent_folders_stay_out_of_the_image():
         for line in (DOCKERFILE.parent / ".dockerignore").read_text(encoding="utf-8").splitlines()
     }
     assert {".claude/", ".vscode/"} <= lines
-
-
-def test_render_binds_the_port_before_building_the_indexes():
-    # An ingest chained before Streamlit kept the port closed for minutes, so
-    # the deploy could time out; the app builds AUTO_INGEST itself instead.
-    import yaml
-
-    svc = yaml.safe_load((DOCKERFILE.parent / "render.yaml").read_text(encoding="utf-8"))["services"][0]
-    assert "ingest" not in svc["dockerCommand"]
-    env = {e["key"]: e.get("value") for e in svc["envVars"]}
-    assert set(env["AUTO_INGEST"].split(",")) == {"ai_act_sections", "filings_sections", "filings_statements"}

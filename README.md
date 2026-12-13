@@ -60,7 +60,7 @@ so a change to what a number means is recorded in [decisions](docs/decisions.md)
 - **Interfaces**: FastAPI with a React (Vite) UI, or Streamlit.
 - **Quality**: pytest, ruff, GitHub Actions, Dependabot, a uv lock file
   (`requirements.lock`, Python 3.12) that the image and CI install.
-- **Deployment**: Docker, Render, Streamlit Community Cloud, Kubernetes manifests.
+- **Deployment**: Docker, Streamlit Community Cloud, Kubernetes manifests.
 - **Opt-in, not yet run on a real subscription**: Azure OpenAI, Azure AI Search,
   Container Apps (`deploy/azure/provision.sh`) and RAGAS scores with an Azure judge.
 
@@ -137,9 +137,6 @@ cd web && npm install && npm run dev
 **Docker**: `docker compose up --build` (Streamlit on :8502) or
 `docker compose --profile api up --build` (API and React UI on :8002); see
 [docs/docker.md](docs/docker.md).
-**Render**: `render.yaml` deploys the same image with a hosted embedder. The app
-builds the three `AUTO_INGEST` indexes for the first visitor, as on Streamlit
-Community Cloud below. CI does not exercise it.
 
 **Streamlit Community Cloud**: deploy `app.py` and put the settings in the app's
 Secrets (the same block, with comments, is in `.streamlit/secrets.toml.example`):
@@ -175,7 +172,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
 ```
 
-1264 passing and 26 expected failures (known limits of the refusal rule), all
+1263 passing and 26 expected failures (known limits of the refusal rule), all
 offline
 (fake embedder, every HTTP call mocked). `ruff check` runs in CI too.
 

@@ -57,9 +57,9 @@ keeps them.
   when a batch fails. A cold build sent each corpus in one request (878 passages for
   the AI Act), and a failure halfway lost everything already paid for. The
   three corpora now take 19 requests.
-- **Render binds its port before building the indexes.** The start command
-  built three indexes first, which can outlast Render's port scan; it now
-  starts Streamlit at once, and `AUTO_INGEST` builds them for the first visitor.
+- **The Render blueprint (render.yaml) is gone.** No Render service exists, so the
+  blueprint was a deploy path nobody ran. Docker, Streamlit Community Cloud,
+  Kubernetes and the Azure script remain.
 - **k8s: the pods that share `rag-index` and `rag-logs` go to one node.** Both
   are ReadWriteOnce, so the Job, the app and the api carry a required
   podAffinity on the node hostname. Without it the manifests worked on

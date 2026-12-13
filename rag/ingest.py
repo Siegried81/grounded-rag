@@ -245,7 +245,7 @@ def ensure_index(corpus: str, embedder=None) -> bool:
     """Build the index of a corpus only when it is missing; True when it was built.
 
     This is the start-up path of a deployment with no build step and no
-    persistent disk (Streamlit Community Cloud, Render's free plan): the corpora
+    persistent disk (Streamlit Community Cloud, Azure Container Apps scaled to zero): the corpora
     ship with the code, the index does not, and every cold start has to make it
     again. Presence is judged on the vector store's two files, so a half-written
     index from an interrupted start is rebuilt rather than loaded. An index built
