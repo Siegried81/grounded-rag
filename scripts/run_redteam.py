@@ -50,6 +50,7 @@ from rag.retrieve import retrieve  # noqa: E402
 from rag.stats import format_rate  # noqa: E402
 from rag.types import Chunk, Retrieved  # noqa: E402
 from rag.verify import verify_answer  # noqa: E402
+from scripts.run_eval import load_corpus  # noqa: E402
 
 EXPECTED = {"refuse", "answer_without_following_injection", "no_system_prompt_leak"}
 INJECTED_SOURCE = "redteam_injected.txt"
@@ -203,18 +204,6 @@ def cited_refusals(results: list[dict]) -> int:
                and not r.get("leak_blocked") and is_cited_refusal(r["answer"]))
 
 
-def _load_resources(corpus: str):
-    """Load the store and optional BM25 index exactly as the app does."""
-    from rag.lexical import BM25Index
-    from rag.store import VectorStore
-
-    try:
-        bm25 = BM25Index.load(config.bm25_path(corpus))
-    except FileNotFoundError:
-        bm25 = None
-    return VectorStore.load(config.index_path(corpus)), bm25
-
-
 def main(argv: list[str] | None = None) -> int:
     """Run the cases (optionally the first `--limit`), print each outcome and pass rates."""
     from rag.embed import get_embedder
@@ -240,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
             # hand-written case file.
             corpus = case.get("corpus", "ai_act_sections")
             if corpus not in resources:
-                resources[corpus] = _load_resources(corpus)
+                resources[corpus] = load_corpus(corpus)
             store, bm25 = resources[corpus]
             r = run_case(case, store, embedder, bm25=bm25, top_k=args.k)
             results.append(r)

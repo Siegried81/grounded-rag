@@ -243,3 +243,25 @@ def test_adding_rows_drops_the_index_handle(service):
     store.search(vecs[0].tolist(), 1)
     store.add([Chunk("new", "t", "b.txt", 0, "demo")], [vecs[1].tolist()])
     assert store._azure is None
+
+
+def test_two_first_searches_build_the_index_once(monkeypatch):
+    """Two objects over the same vectors, as two first requests create them."""
+    import threading
+    import time
+
+    built = []
+    monkeypatch.setattr(azs.AzureSearchIndex, "_is_current", lambda self: bool(built))
+
+    def rebuild(self):
+        time.sleep(0.05)
+        built.append(1)
+
+    monkeypatch.setattr(azs.AzureSearchIndex, "_rebuild", rebuild)
+    indexes = [azs.AzureSearchIndex(np.eye(3, dtype=np.float32), "n", "https://x", "k") for _ in range(4)]
+    threads = [threading.Thread(target=i._ensure_ready) for i in indexes]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(built) == 1

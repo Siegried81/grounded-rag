@@ -179,16 +179,32 @@ def _resolve_document(corpus: str, source: str):
     raise HTTPException(status_code=404, detail=f"Unknown source: {source!r}")
 
 
+def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
+    """401 unless X-API-Key matches config.RAG_API_KEY; no check when it is unset.
+
+    Compared as utf-8 bytes: hmac.compare_digest raises TypeError on a non-ASCII
+    str, and Starlette decodes headers as latin-1, so "X-API-Key: \u00e9" would
+    otherwise be a 500 instead of a 401.
+    """
+    if config.RAG_API_KEY and not hmac.compare_digest(
+            (x_api_key or "").encode("utf-8"), config.RAG_API_KEY.encode("utf-8")):
+        raise HTTPException(401, "missing or invalid X-API-Key header")
+
+
 # --- Routes -----------------------------------------------------------------------
 
 
 @app.get("/api/health")
-def health() -> dict:
-    """Liveness check; touches no index or provider so it never fails on config."""
+async def health() -> dict:
+    """Liveness check; touches no index or provider so it never fails on config.
+
+    `async` keeps it out of the thread pool the asks wait in: with every thread
+    held by a slow LLM, a sync route would time out and get the pod restarted.
+    """
     return {"status": "ok"}
 
 
-@app.get("/api/config")
+@app.get("/api/config", dependencies=[Depends(require_api_key)])
 def get_config(
     corpus: str | None = Query(default=None),
     ui_lang: UiLang = Query(default="en"),
@@ -228,7 +244,7 @@ def get_config(
     }
 
 
-@app.get("/api/corpora")
+@app.get("/api/corpora", dependencies=[Depends(require_api_key)])
 def get_corpora(ui_lang: UiLang = Query(default="en")) -> dict:
     """Every indexed corpus with its stats, available modes and example questions.
 
@@ -261,7 +277,7 @@ def get_corpora(ui_lang: UiLang = Query(default="en")) -> dict:
     return {"corpora": items}
 
 
-@app.get("/api/document")
+@app.get("/api/document", dependencies=[Depends(require_api_key)])
 def get_document(
     corpus: str = Query(min_length=1),
     source: str = Query(min_length=1),
@@ -459,18 +475,6 @@ def _answered(out: dict, req: AskRequest, retrieved, answer, elapsed: float) -> 
         "nli": nli_summary(text, retrieved),
     }
     return out
-
-
-def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
-    """401 unless X-API-Key matches config.RAG_API_KEY; no check when it is unset.
-
-    Compared as utf-8 bytes: hmac.compare_digest raises TypeError on a non-ASCII
-    str, and Starlette decodes headers as latin-1, so "X-API-Key: \u00e9" would
-    otherwise be a 500 instead of a 401.
-    """
-    if config.RAG_API_KEY and not hmac.compare_digest(
-            (x_api_key or "").encode("utf-8"), config.RAG_API_KEY.encode("utf-8")):
-        raise HTTPException(401, "missing or invalid X-API-Key header")
 
 
 _clock = time.monotonic  # its own name, so a test can move it without touching asyncio's clock

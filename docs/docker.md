@@ -1,32 +1,16 @@
 # Running with Docker
 
-The image runs the Streamlit UI by default and the CLI on demand. Corpora are
-bind-mounted read-only from `./data`; built indexes (with their embedding cache)
-and logs live in named volumes. Secrets stay in `.env` on the host and are never
-copied into the image.
+Compose starts the Streamlit app and a Qdrant server for vector search. The API, the
+bundled Ollama and ingestion are optional profiles.
 
-## Prerequisites
+You need Docker with Compose v2.24 or newer. On Windows with WSL, turn on Docker Desktop's
+WSL integration. Copy `.env.example` to `.env` and add your keys: they are read at run
+time and never enter the image.
 
-- Docker Engine with Compose v2.24 or newer (needed for `path`/`required: false`
-  on `env_file` and `required: false` on `depends_on`).
-- On Windows with WSL: Docker Desktop, Settings, Resources, WSL integration,
-  enabled for your distribution, or `docker` in WSL talks to nothing.
-- A `.env` copied from `.env.example` (optional: without it the app uses the
-  defaults in `config.py`).
-
-## 1. Build
+## 1. Build the image and the indexes
 
 ```bash
 docker compose build
-```
-
-## 2. Ingest a corpus (one-shot)
-
-Ingestion needs the embedding backend (`EMBED_PROVIDER`, Ollama by default). Run it
-once per corpus; the index lands in the `rag_index` volume.
-
-```bash
-# Embeddings from the bundled Ollama service
 docker compose --profile local-llm up -d ollama
 docker compose --profile local-llm exec ollama ollama pull nomic-embed-text
 docker compose --profile tools --profile local-llm run --rm ingest --corpus ai_act_sections
@@ -34,112 +18,67 @@ docker compose --profile tools --profile local-llm run --rm ingest --corpus fili
 docker compose --profile tools --profile local-llm run --rm ingest --corpus filings_statements
 ```
 
-Arguments after `ingest` replace the default `--corpus ai_act_sections`, because the
-service's entrypoint is `python cli.py ingest`. `data/filings/` only holds the raw
-SEC submission as provenance: it is not ingested, and `.dockerignore` keeps its
-9.4 MB out of the image.
-
-## 3. Run the app
-
-Open http://localhost:8502 once the container is healthy (8501 inside the container;
-`UI_PORT` in `.env` changes the host side).
-
-**Hosted LLM (Groq / OpenRouter), embeddings from Ollama on your host**
+After a later ingest, restart what is running: the app and the API both keep the old
+index in memory.
 
 ```bash
-OLLAMA_URL_IN_DOCKER=http://host.docker.internal:11434 docker compose up -d app
+docker compose --profile api restart app api
 ```
 
-**Everything local (bundled Ollama for embeddings and generation)**
+## 2. Run the app
+
+| You want | Command |
+|---|---|
+| Hosted LLM, Ollama on your machine for embeddings | `OLLAMA_URL_IN_DOCKER=http://host.docker.internal:11434 docker compose up -d app` |
+| Everything local | `docker compose --profile local-llm up -d`, then `ollama pull gemma4:12b` in the `ollama` service, with `LLM_PROVIDER=ollama` in `.env` |
+| API and React UI | build `web/dist` (below), then `docker compose --profile api up -d api` |
+| One question from the CLI | `docker compose run --rm app python cli.py ask --corpus ai_act_sections "Which AI practices are prohibited?"` |
+
+Streamlit is on http://localhost:8502 and the API on http://localhost:8002 (`UI_PORT` and
+`API_PORT` change them). `gemma4:12b` wants a GPU; without one, use `llama3.2:3b` and
+`OLLAMA_LLM_MODEL=llama3.2:3b`.
+
+The image has no Node, so build the React UI on the host first:
 
 ```bash
-docker compose --profile local-llm up -d
-docker compose --profile local-llm exec ollama ollama pull nomic-embed-text
-docker compose --profile local-llm exec ollama ollama pull gemma4:12b
+cd web && npm install && npm run build && cd ..
+docker compose build
 ```
 
-`gemma4:12b` is 8 GB and took about 8 s an answer on a 16 GB GPU. It was not timed on
-a CPU, and a request that runs past 60 s fails. Without a GPU, pull `llama3.2:3b`
-(2 GB) and set `OLLAMA_LLM_MODEL=llama3.2:3b`: lighter and weaker
-(`docs/decisions.md`, 2026-11-29). Set `LLM_PROVIDER=ollama` in `.env` to generate
-locally; otherwise Ollama is only the last fallback.
+**Both ports are open to this machine only**, because every question spends LLM quota.
+Before opening one to a network, edit its `ports:` line and set
+`ASK_RATE_LIMIT_PER_MINUTE`.
 
-An Ollama running inside WSL listens on `127.0.0.1` by default, which containers
-cannot reach through `host.docker.internal`. Use the bundled `ollama` service, or
-start the WSL one with `OLLAMA_HOST=0.0.0.0`.
+## Qdrant
 
-**API and React UI (profile `api`)**
+The app and the API upload each corpus to Qdrant on their first question, which takes
+about a second. There is nothing to load by hand. Qdrant is not published on the host.
 
-```bash
-cd web && npm install && npm run build && cd ..   # on the host: the image has no Node
-docker compose build                              # copies web/dist into the image
-docker compose --profile api up -d api
-```
+- **Without it:** `VECTOR_INDEX=numpy` in `.env`. Answers use the same passages.
+- **Another server:** set `QDRANT_URL_IN_DOCKER`, and `QDRANT_API_KEY` if it needs one.
+- **Old data:** each new build of a corpus gets its own collection, and old ones stay. To
+  clear them, `docker compose --profile api down`, remove the `qdrant_data` volume
+  (`docker volume ls` shows its full name) and start again.
 
-Open http://localhost:8002 (the API serves the built UI). Compose publishes it on
-127.0.0.1 only (`API_PORT` changes the host port); before opening it to other
-machines, set `ASK_RATE_LIMIT_PER_MINUTE` and, for script-only use, `RAG_API_KEY`
-(see `docs/react_ui.md`). Without `web/dist` only the
-JSON API is served. The API loads each index once and keeps it in memory, so after an
-`ingest` run restart it: `docker compose --profile api restart api`.
+## Addresses inside a container
 
-**Ask from the CLI inside the container**
+In a container, `localhost` is the container itself, so Compose ignores `OLLAMA_URL` and
+`QDRANT_URL` from `.env`:
 
-```bash
-docker compose run --rm app python cli.py ask --corpus ai_act_sections "Which AI practices are prohibited?"
-```
+| Service | Default | To change it |
+|---|---|---|
+| Ollama | `http://ollama:11434` | `OLLAMA_URL_IN_DOCKER` |
+| Qdrant | `http://qdrant:6333` | `QDRANT_URL_IN_DOCKER` |
 
-## How the Ollama URL is wired
-
-`.env` usually says `OLLAMA_URL=http://localhost:11434`, right on the host but wrong
-in a container (`localhost` is the container itself). Compose overrides it:
-
-| Where Ollama runs             | Value used                                   |
-|-------------------------------|----------------------------------------------|
-| Bundled `ollama` service      | `http://ollama:11434` (default, service DNS) |
-| On the host machine           | `OLLAMA_URL_IN_DOCKER=http://host.docker.internal:11434` |
-| Elsewhere                     | `OLLAMA_URL_IN_DOCKER=http://<host>:11434`   |
-
-`extra_hosts: host.docker.internal:host-gateway` makes the host name resolve on Linux
-too; Docker Desktop provides it natively.
+An Ollama running inside WSL must be started with `OLLAMA_HOST=0.0.0.0` to be reachable.
 
 ## Why it is built this way
 
-- **`python:3.12-slim`**: small, and every dependency ships as a wheel, so no build
-  toolchain is needed.
-- **Dependencies before code**: `requirements.lock` is installed in its own layer, so
-  editing Python files only rebuilds the final copy layer. The lock pins every
-  package for Python 3.12 on Linux, the versions CI tests; `requirements.txt` stays
-  the readable list. To refresh it:
-  `docker run --rm -v "$PWD:/w" -w /w python:3.12-slim sh -c "pip install -q uv && uv pip compile requirements.txt --python-version 3.12 --python-platform x86_64-manylinux_2_28 -o requirements.lock"`.
-- **Non-root user (uid 10001)**: limits what a compromised dependency could do.
-  `index/` and `logs/` are created and owned by that user so fresh named volumes
-  inherit write access.
-- **`.dockerignore`**: excludes `.env`, `.env.*` and `.streamlit/secrets.toml` at any
-  depth, `.claude/` (local git worktrees, each with its own `.env`), `.vscode/`, `.venv`,
-  `index/`, `cache/`, `logs/`, `.git`,
-  `__pycache__`, `web/node_modules/`, `data/filings/raw/` and the private working
-  files git ignores: `.docx` files anywhere, `_build/` and loose `.txt` notes at
-  the root only, since the corpora below `data/` are `.txt` too (the requirements
-  lists are excepted). Keys never enter the image or the build context,
-  indexes are runtime state, and an image built from a local checkout holds the same
-  files as the one CI builds. The test tools stay out too: the image installs
-  `requirements.lock`, not `requirements-dev.txt`.
-- **Corpora mounted read-only**: neither the app nor ingestion can modify the
-  documents answers are grounded on, and adding a document needs a re-ingest, not a
+- **Lock file:** the image installs `requirements.lock`, the versions CI tests. Refresh it
+  with `uv pip compile requirements.txt --python-version 3.12 --python-platform x86_64-manylinux_2_28 -o requirements.lock`.
+- **Unprivileged user** (uid 10001), and corpora mounted read-only.
+- **`.dockerignore`** keeps secrets, indexes, logs and private files out of the image.
+- **Named volumes** for indexes, logs, Qdrant and Ollama models, so they survive a
   rebuild.
-- **Named volumes for `index` and `logs`**: indexes survive rebuilds, and the
-  embedding cache (`index/<corpus>/embed_cache.json`) comes with them, so
-  re-ingesting an unchanged corpus re-embeds nothing.
-- **`HEALTHCHECK` on `/_stcore/health`**: Streamlit's own liveness endpoint, probed
-  with Python's `urllib` because the slim image has no `curl`.
-- **`exec` in the `CMD`**: the shell form is needed to expand `${PORT:-8501}`, and
-  `exec` replaces the shell, so Streamlit runs as PID 1 and receives `SIGTERM`
-  directly; `docker stop` is immediate.
-- **Ollama behind a profile**: most runs use a hosted LLM, so the multi-GB model
-  server only starts with `--profile local-llm`. The app's `depends_on ... condition:
-  service_healthy` with `required: false` waits for Ollama when it is part of the run
-  and is ignored otherwise. Its port is not published: only the app and ingest
-  containers talk to it, over the Compose network.
-- **Ingest as a one-shot `tools` service**: building an index is an explicit,
-  occasional step, not something the web container does at start-up.
+- **Ingest is a separate one-shot service:** the web container never builds an index at
+  start-up.

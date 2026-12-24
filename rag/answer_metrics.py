@@ -88,7 +88,13 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from rag.answer import REFUSAL_MESSAGE_SET
 from rag.types import Retrieved
-from rag.verify import extract_citations, split_sentences, verify_answer
+from rag.verify import (
+    SCALE_PATTERN,
+    SCALES,
+    extract_citations,
+    split_sentences,
+    verify_answer,
+)
 
 # A number with optional thousands grouping by comma or (non-breaking) space, and
 # an optional decimal part. A comma followed by exactly three digits is read as a
@@ -101,31 +107,14 @@ from rag.verify import extract_citations, split_sentences, verify_answer
 _GROUP = "[ \u00a0\u202f\u2009'\u2019]"
 _NUM = (r"\d{1,3}(?:\.\d{3})+,\d+"
         r"|\d{1,3}(?:(?:," + "|" + _GROUP + r")\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?")
-# Longer words first, so "Milliarden" is not read as "milliard" plus letters.
-# "k" and "m" are the shorthand of "35k" and "2.5m"; "mil millones" is the
-# Spanish billion. Every scale word a model writes must be listed: a word the
-# pattern does not know leaves the number unscaled, and an unscaled number also
-# matches the fact's raw figure, so "35 Milliarden" would satisfy "35 million".
-_SCALE = (r"mil\s+millones|milliarden|milliarde|milliards?|miljarden|miljard|"
-          r"millionen|millones|miljoenen|miljoen|millions?|billions?|trillions?|"
-          r"thousand|mrd|mld|mln|mio|bn|k|m")
 _PERCENT = r"%|per\s*cent|pour\s*cent|procent|prozent|por\s*ciento|pct"
 _NUMBER_RE = re.compile(
-    rf"(?<![\d.,A-Za-z])([-−]?)({_NUM})(?![\d])(?:\s*({_SCALE})\b)?(?:\s*({_PERCENT}))?",
+    rf"(?<![\d.,A-Za-z])([-−]?)({_NUM})(?![\d])(?:\s*({SCALE_PATTERN})\b)?(?:\s*({_PERCENT}))?",
     re.IGNORECASE,
 )
 _NUMERIC_FACT_RE = re.compile(
-    rf"^\s*([-−+]?)\s*[$€£]?\s*({_NUM})\s*(?:({_SCALE})\b)?\s*({_PERCENT})?\s*$", re.IGNORECASE
+    rf"^\s*([-−+]?)\s*[$€£]?\s*({_NUM})\s*(?:({SCALE_PATTERN})\b)?\s*({_PERCENT})?\s*$", re.IGNORECASE
 )
-_SCALES = {
-    "thousand": 1e3, "k": 1e3,
-    "million": 1e6, "millions": 1e6, "millionen": 1e6, "millones": 1e6, "miljoen": 1e6,
-    "miljoenen": 1e6, "mio": 1e6, "mln": 1e6, "m": 1e6,
-    "billion": 1e9, "billions": 1e9, "milliard": 1e9, "milliards": 1e9, "milliarde": 1e9,
-    "milliarden": 1e9, "miljard": 1e9, "miljarden": 1e9, "mrd": 1e9, "mld": 1e9, "bn": 1e9,
-    "mil millones": 1e9,
-    "trillion": 1e12, "trillions": 1e12,
-}
 # Words that say a figure went down, so an unsigned "down 3.2%" still answers a
 # fact stored as -3.2%. Matched on normalized text just before the number.
 _DECLINE_RE = re.compile(
@@ -133,7 +122,6 @@ _DECLINE_RE = re.compile(
     r"baisse|diminution|recul|repli|daling|gedaald|afname|ruckgang|gesunken|"
     r"bajo|disminuyo|descenso|caida)\b"
 )
-_DECIMAL_SCALES = {k: Decimal(int(v)) for k, v in _SCALES.items()}
 
 # Phrases that are a refusal on their own, matched on normalized text (lowercase,
 # no accents, punctuation as spaces, so "don't" becomes "don t").
@@ -495,7 +483,7 @@ def extract_numbers(text: str) -> list[tuple[float, float, bool]]:
     """
     out = []
     for m in _NUMBER_RE.finditer(text):
-        scale = _SCALES.get(_scale_key(m.group(3)), 1.0)
+        scale = SCALES.get(_scale_key(m.group(3)), 1)
         out.append((parse_number(m.group(2)), scale, bool(m.group(4))))
     return out
 
@@ -511,7 +499,7 @@ def parse_decimal(token: str) -> tuple[Decimal, int]:
 
 
 def _scale_key(word: str | None) -> str:
-    """The `_SCALES` key of a matched scale word ("Mil  millones" -> "mil millones")."""
+    """The `SCALES` key of a matched scale word ("Mil  millones" -> "mil millones")."""
     return re.sub(r"\s+", " ", (word or "").lower())
 
 
@@ -544,7 +532,7 @@ def _single_fact_present(fact: str, text: str) -> bool:
     m = _NUMERIC_FACT_RE.match(fact)
     if m:
         value, _ = parse_decimal(m.group(2))
-        scale = _DECIMAL_SCALES.get(_scale_key(m.group(3)), Decimal(1))
+        scale = Decimal(SCALES.get(_scale_key(m.group(3)), 1))
         is_pct = bool(m.group(4))
         # Only a fact written with a minus sign asks for a fall: unsigned facts
         # are magnitudes ("a decline of 3.8%" is stored as 3.8), so they keep
@@ -556,7 +544,7 @@ def _single_fact_present(fact: str, text: str) -> bool:
             if wants_negative and not _negative_shown(text, nm):
                 continue  # "-3.2%" is not answered by "up 3.2%"
             shown, decimals = parse_decimal(nm.group(2))
-            s = _DECIMAL_SCALES.get(_scale_key(nm.group(3)), Decimal(1))
+            s = Decimal(SCALES.get(_scale_key(nm.group(3)), 1))
             candidates = [value * scale / s]
             if s == 1:
                 candidates.append(value)
@@ -707,7 +695,7 @@ def _continues_declining(tail: str) -> bool:
         # ("the procedure and the deadlines"); a verb makes it a clause.
         return _continues_declining(pieces[0]) and all(
             _continues_declining(p) or _is_list_item(p) for p in pieces[1:])
-    if _sentence_is_refusal(norm) or _sentence_only_describes_sources(norm):
+    if _sentence_is_refusal(norm) or only_describes_sources(norm):
         return True
     # The negation must be about what the sources say ("do not name any model"),
     # not a fact of its own: "but no fine applies" claims something. A leading
@@ -846,7 +834,7 @@ def _sentence_is_pure_refusal(sentence: str) -> bool:
     return contrast is None or _continues_declining(norm[contrast.end():])
 
 
-def _sentence_only_describes_sources(sentence: str) -> bool:
+def only_describes_sources(sentence: str) -> bool:
     """True if a sentence only tells what the sources are about, with no figure and no answer.
 
     It must name the sources and use a describing verb, and carry no digit once
@@ -887,7 +875,7 @@ def is_cited_refusal(answer_text: str) -> bool:
       negation, and carry no figure, or
     - the first sentence is a STRONG or decline-only refusal and every other
       sentence is either a refusal or only describes what the sources are about,
-      with no figure (`_sentence_only_describes_sources`).
+      with no figure (`only_describes_sources`).
 
     Sentences that are only an apology ("Sorry.") are skipped first.
 
@@ -909,7 +897,7 @@ def is_cited_refusal(answer_text: str) -> bool:
     first_is_strong = (bool(_STRONG_REFUSAL_RE.search(first_norm) or _DECLINE_ONLY_RE.search(first_norm))
                        and _sentence_is_pure_refusal(sentences[0]))
     return first_is_strong and all(
-        _sentence_is_pure_refusal(s) or _sentence_only_describes_sources(s) for s in sentences[1:]
+        _sentence_is_pure_refusal(s) or only_describes_sources(s) for s in sentences[1:]
     )
 
 

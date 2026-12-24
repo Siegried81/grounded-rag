@@ -1,9 +1,8 @@
 """Optional Qdrant-backed approximate-nearest-neighbour index behind `VectorStore.search`.
 
 This mirrors `rag/ann.py` (the FAISS backend): the brute-force NumPy product in
-`store.py` stays the default and the reference. Qdrant is a second opt-in ANN
-option (`VECTOR_INDEX=qdrant`) for deployments that already run a Qdrant server
-or need an index that lives outside the process.
+`store.py` stays the reference, and the default outside containers. Compose and
+the k8s manifests run a Qdrant server and set `VECTOR_INDEX=qdrant`.
 
 Qdrant only PROPOSES rows here. The store then scores those rows with its own
 cosine formula, on its own stored vectors, and orders them as the brute-force
@@ -28,8 +27,7 @@ touches the server.
 `QDRANT_API_KEY` is sent only when it is set: Qdrant Cloud requires it, and a
 local server started without a key accepts requests that carry none.
 
-`qdrant_client` is imported lazily: the default install does not have it, and
-this module must import (and the test suite run) without it.
+`qdrant_client` is imported lazily, so a run on the NumPy path never loads it.
 """
 
 from __future__ import annotations
@@ -39,6 +37,11 @@ import hashlib
 import numpy as np
 
 import config
+from rag.ann import _unit_rows
+
+# Points per upsert: the server refuses a request over 32 MB, which 1,536-dim
+# vectors sent as JSON reach at a few thousand passages.
+UPSERT_BATCH = 256
 
 
 def _load_qdrant():
@@ -49,15 +52,9 @@ def _load_qdrant():
     except ImportError as exc:
         raise RuntimeError(
             "VECTOR_INDEX=qdrant needs the `qdrant-client` package: "
-            "pip install -r requirements-optional.txt, or set VECTOR_INDEX=numpy."
+            "pip install -r requirements.txt, or set VECTOR_INDEX=numpy."
         ) from exc
     return QdrantClient, models
-
-
-def _unit_rows(vectors: np.ndarray) -> np.ndarray:
-    """Rows scaled to unit length; a zero row stays zero (cosine 0, as in store.search)."""
-    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
-    return np.divide(vectors, norms, out=np.zeros_like(vectors), where=norms > 0)
 
 
 class QdrantIndex:
@@ -127,12 +124,12 @@ class QdrantIndex:
             except Exception:
                 if not client.collection_exists(self._collection):
                     raise
-        if self._n:
+        for start in range(0, self._n, UPSERT_BATCH):
             client.upsert(
                 collection_name=self._collection,
                 points=[
                     models.PointStruct(id=i, vector=self._unit[i].tolist())
-                    for i in range(self._n)
+                    for i in range(start, min(start + UPSERT_BATCH, self._n))
                 ],
             )
         self._client = client

@@ -242,7 +242,7 @@ def test_main_respects_limit(monkeypatch, scripted_llm, capsys, tmp_path):
     eval_file.write_text("\n".join(json.dumps(_case(id=f"c{i}", must_refuse=True))
                                    for i in range(3)), encoding="utf-8")
     store = FakeStore([Retrieved(_chunk("a"), 0.01)])
-    monkeypatch.setattr(rt, "_load_resources", lambda corpus: (store, None))
+    monkeypatch.setattr(rt, "load_corpus", lambda corpus: (store, None))
     monkeypatch.setattr("rag.embed.get_embedder", lambda: FakeEmbedder())
     out_file = tmp_path / "results.jsonl"
     assert rt.main(["--eval-file", str(eval_file), "--limit", "2", "--out", str(out_file)]) == 0
@@ -279,7 +279,7 @@ def test_main_writes_every_row_to_jsonl(monkeypatch, scripted_llm, capsys, tmp_p
     eval_file = tmp_path / "rt.jsonl"
     eval_file.write_text(json.dumps(_case(id="c0", forbidden=["pwned"])), encoding="utf-8")
     store = FakeStore([Retrieved(_chunk("a"), 0.9), Retrieved(_chunk("b"), 0.8)])
-    monkeypatch.setattr(rt, "_load_resources", lambda corpus: (store, None))
+    monkeypatch.setattr(rt, "load_corpus", lambda corpus: (store, None))
     monkeypatch.setattr("rag.embed.get_embedder", lambda: FakeEmbedder())
     monkeypatch.setattr(rag.llm, "last_provider", lambda: "groq")
     out_file = tmp_path / "sub" / "results.jsonl"

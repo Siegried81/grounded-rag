@@ -14,6 +14,8 @@ import pytest
 
 import rag.llm
 from rag.answer import REFUSAL_MESSAGE
+from rag.lexical import BM25Index
+from rag.store import VectorStore
 from rag.types import Chunk, Retrieved
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "run_answer_eval.py"
@@ -59,8 +61,8 @@ def harness(monkeypatch, tmp_path):
             return "The sources do not mention Apple's net income."
         return "Apple offers Apple Card and Apple Pay [S1]."
 
-    monkeypatch.setattr(module.VectorStore, "load", staticmethod(lambda path: "store"))
-    monkeypatch.setattr(module.BM25Index, "load", staticmethod(lambda path: "bm25"))
+    monkeypatch.setattr(VectorStore, "load", staticmethod(lambda path: "store"))
+    monkeypatch.setattr(BM25Index, "load", staticmethod(lambda path: "bm25"))
     monkeypatch.setattr(module, "get_embedder", lambda: "embedder")
     monkeypatch.setattr(module, "retrieve", fake_retrieve)
     monkeypatch.setattr(module, "top_dense_score", lambda question, store, embedder: 0.8)
@@ -133,7 +135,7 @@ def test_dense_fallback_without_bm25(harness, monkeypatch, capsys):
     def missing(path):
         raise FileNotFoundError(path)
 
-    monkeypatch.setattr(harness.BM25Index, "load", staticmethod(missing))
+    monkeypatch.setattr(BM25Index, "load", staticmethod(missing))
     _main(harness, monkeypatch, "--limit", "1")
     assert harness.retrieve_calls[0]["bm25"] is None
     assert "mode=dense" in capsys.readouterr().out

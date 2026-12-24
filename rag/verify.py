@@ -39,7 +39,8 @@ _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 _ABBREV_END_RE = re.compile(
     r"(?:(?:^|[\s(\[\"'“«*_])(?:[A-Za-z]\.)+"
     r"|\b(?:etc|inc|corp|ltd|no|nos|art|arts|vs|mr|mrs|ms|dr|st|fig|figs|p|pp|cf|al|approx"
-    r"|env|ex|mme|mlle)\.)$",
+    r"|env|ex|mme|mlle)\."
+    r"|^#+\s+\d+\.)$",  # the number of a Markdown heading ("## 2. Obligations")
     re.IGNORECASE,
 )
 # Citation markers opening a fragment, with any punctuation right after them.
@@ -48,7 +49,7 @@ _ABBREV_END_RE = re.compile(
 # Left in place, the claim read as uncited and its figures and negations were
 # never checked against any source.
 _LEADING_CITATIONS_RE = re.compile(r"(?:\s*\[S\d+\])+[\s.,;:]*")
-_MIN_CLAIM_WORDS = 4  # a sentence needs MORE than this many content words to count as a claim
+_MIN_CLAIM_WORDS = 4  # without a figure, a claim needs MORE content words than this
 # A figure in the answer: digits with an optional decimal part. Thousand
 # separators (1,000 / 1 000 / 1.000, and the no-break spaces U+00A0 / U+202F that
 # EUR-Lex uses) are stripped before comparing, so "24 months" matches "24",
@@ -63,7 +64,15 @@ _THOUSANDS_RE = re.compile(r"(?<![\d.,])([1-9]\d{0,2})((?:[ ,.\u00a0\u202f]\d{3}
 # A numbered-list marker at the start of a line ("1)", "2.", "(3)") is layout,
 # not a figure the sources have to contain, so it is removed before figures are
 # compared. A number later in the line is still checked.
-_LIST_MARKER_RE = re.compile(r"^\s*\(?\d{1,2}[.)]\s+", re.MULTILINE)
+_LIST_MARKER_RE = re.compile(r"^\s*\(?\d{1,2}[.)](?:\s+|$)", re.MULTILINE)
+# Digits that name something instead of stating a figure: a Markdown heading, a
+# hyphenated name ("GPT-4"), a pointer ("See Article 6.").
+_LABEL_RE = re.compile(
+    r"^\s*#+\s.*$|\b[^\W\d_]+-\d+"
+    r"|\b(?:articles?|art\.|artikel(?:en)?|art[ií]culos?|annex(?:es|e)?|bijlage|anexo|anhang"
+    r"|recitals?|consid[ée]rants?|items?|notes?|sections?)\s+\d+",
+    re.IGNORECASE | re.MULTILINE,
+)
 # Negation markers of the three answer languages. A cited sentence that negates
 # while none of its sources negates anything is read as a contradiction
 # candidate: "does not cover" against "covers". A heuristic, so it is reported
@@ -77,63 +86,71 @@ _NEGATION_RE = re.compile(
 )
 
 
-# Scale words in the answer languages. A figure followed by one can be checked
-# two ways, and either is accepted: expanded ("EUR 15 million" against Article
-# 99's "EUR 15 000 000") or as written ("$416,161 million" against a 10-K table
-# stated in millions, "416,161"). \s already covers U+00A0 and U+202F.
-# German and Spanish are listed too, as in answer_metrics: with
-# ANSWER_LANGUAGE=auto the answer follows the question's language. Spanish
-# "mil" alone is left out, since it would read "15 mil millones" as 15 000.
-_SCALES = {
-    "thousand": 10**3, "mille": 10**3, "duizend": 10**3, "tausend": 10**3,
+# Scale words in the answer languages, shared with rag/answer_metrics.py. Every
+# word a model writes must be listed: a word missing here leaves its figure
+# unscaled, and "35 Milliarden" would then match "35 million".
+# German and Spanish are listed too: with ANSWER_LANGUAGE=auto the answer
+# follows the question's language. Spanish "mil" alone is left out, since it
+# would read "15 mil millones" as 15 000.
+SCALES = {
+    "thousand": 10**3, "mille": 10**3, "duizend": 10**3, "tausend": 10**3, "k": 10**3,
     "million": 10**6, "millions": 10**6, "miljoen": 10**6, "miljoenen": 10**6,
-    "millionen": 10**6, "mio": 10**6, "millón": 10**6, "millon": 10**6, "millones": 10**6,
+    "millionen": 10**6, "mio": 10**6, "mln": 10**6, "m": 10**6,
+    "millón": 10**6, "millon": 10**6, "millones": 10**6,
     "billion": 10**9, "billions": 10**9, "milliard": 10**9, "milliards": 10**9, "miljard": 10**9,
-    "miljarden": 10**9, "milliarde": 10**9, "milliarden": 10**9, "mrd": 10**9,
-    "mil millones": 10**9,
+    "miljarden": 10**9, "milliarde": 10**9, "milliarden": 10**9, "mrd": 10**9, "mld": 10**9,
+    "bn": 10**9, "mil millones": 10**9,
     # German "Billion" and Spanish "billón" are 10^12. Singular German "Billion"
     # is spelled like the English word and stays 10^9.
+    "trillion": 10**12, "trillions": 10**12, "biljoen": 10**12,
     "billionen": 10**12, "billón": 10**12, "billon": 10**12, "billones": 10**12,
 }
-_SCALED_RE = re.compile(
-    r"(\d+(?:[.,]\d+)?)\s*("
-    + "|".join(k.replace(" ", r"\s+") for k in sorted(_SCALES, key=len, reverse=True))
-    + r")\b",
-    re.IGNORECASE,
-)
+# Longest first, so "Milliarden" is not read as "milliard" plus letters.
+SCALE_PATTERN = "|".join(
+    k.replace(" ", r"\s+") for k in sorted(SCALES, key=len, reverse=True))
+_SCALED_RE = re.compile(rf"(\d+(?:[.,]\d+)?)\s*({SCALE_PATTERN})\b", re.IGNORECASE)
 
 
-def _figures(text: str) -> list[set[str]]:
-    """Each figure in `text` as the set of spellings that would support it.
+def _figures(text: str) -> list[tuple[str, str | None]]:
+    """Each figure in `text` as (value, written): written is None without a scale word.
 
-    Separators are removed and a decimal comma becomes a point; a figure with a
-    scale word carries both its expanded and its written value.
+    Separators are removed and a decimal comma becomes a point, so
+    "EUR 15 million" gives ("15000000", "15") and "15 000 000" ("15000000", None).
     """
     cleaned = _THOUSANDS_RE.sub(
         lambda m: m.group(1) + re.sub(r"\D", "", m.group(2)), _CITATION_RE.sub(" ", text)
     )
-    figures = []
+    figures: list[tuple[str, str | None]] = []
     for match in _SCALED_RE.finditer(cleaned):
         written = _normalise_figure(match.group(1))
-        value = Decimal(written) * _SCALES[" ".join(match.group(2).lower().split())]
-        figures.append({_normalise_figure(format(value.normalize(), "f")), written})
+        value = Decimal(written) * SCALES[" ".join(match.group(2).lower().split())]
+        figures.append((_normalise_figure(format(value.normalize(), "f")), written))
     plain = _SCALED_RE.sub(" ", cleaned)
-    figures.extend({_normalise_figure(n)} for n in _NUMBER_RE.findall(plain))
+    figures.extend((_normalise_figure(n), None) for n in _NUMBER_RE.findall(plain))
     return figures
 
 
 def _numbers(text: str) -> set[str]:
-    """Every spelling of every figure in `text`: what a source can support."""
-    return set().union(*_figures(text))
+    """Every spelling of every figure in `text`, scaled and as written."""
+    return {n for figure in _figures(text) for n in figure if n is not None}
 
 
 def _unsupported(sentence: str, source_text: str) -> list[str]:
-    """Figures of `sentence` that no spelling in the source supports.
+    """Figures of `sentence` that the source does not support, by their full value.
 
-    A scaled figure is reported by its expanded value.
+    A figure with a scale word matches the same full value, or its written digits
+    where the source has them WITHOUT a scale word ("$416,161 million" against a
+    table stated in millions). When both carry one, only the full values count:
+    comparing the digits too let "35 billion" pass against "35 million".
     """
-    available = _numbers(source_text)
-    return sorted(max(f, key=len) for f in _figures(sentence) if not f & available)
+    source = _figures(source_text)
+    spellings = _numbers(source_text)
+    full = {value for value, _ in source}
+    unscaled = {value for value, written in source if written is None}
+    return sorted(
+        value for value, written in _figures(sentence)
+        if not (value in spellings if written is None else value in full or written in unscaled)
+    )
 
 
 def _normalise_figure(figure: str) -> str:
@@ -222,6 +239,19 @@ def _content_words(text: str) -> list[str]:
     return [w for w in _WORD_RE.findall(cleaned) if w not in _STOPWORDS]
 
 
+def _is_claim(sentence: str) -> bool:
+    """True for a sentence long enough to claim something, or a short one stating a figure.
+
+    "Revenue was $999 billion." has three content words and still asserts a figure.
+    A short line ending in a colon ("In 2025:") introduces the next one, and a
+    heading or an article number states no figure.
+    """
+    if len(_content_words(sentence)) > _MIN_CLAIM_WORDS:
+        return True
+    return bool(_NUMBER_RE.search(_LABEL_RE.sub("", _LIST_MARKER_RE.sub("", sentence)))
+                and not sentence.rstrip(" *_").endswith(":"))
+
+
 @dataclass
 class VerificationReport:
     """Outcome of verifying one answer, kept as plain data for CLI, logs and tests."""
@@ -282,7 +312,7 @@ def verify_answer(
     uncited = [
         s
         for s in split_sentences(answer_text)
-        if not _CITATION_RE.search(s) and len(_content_words(s)) > _MIN_CLAIM_WORDS
+        if not _CITATION_RE.search(s) and _is_claim(s)
     ]
 
     answer_words = _content_words(answer_text)

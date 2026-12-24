@@ -48,25 +48,6 @@ def log_query(
         pass
 
 
-def read_log(path: Path) -> list[dict]:
-    """Read all records from a JSONL log; return [] if missing, skipping bad lines.
-
-    Tolerant on purpose so a truncated last line never hides the rest of the log.
-    """
-    path = Path(path)
-    if not path.exists():
-        return []
-    records = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        try:
-            records.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue
-    return records
-
-
 def never_crash_on_console_encoding() -> None:
     """Make stdout/stderr drop unencodable characters instead of raising.
 

@@ -353,10 +353,19 @@ def test_verification_status_has_four_levels():
     ("The sources do not mention it [S9].", [9], False),
     ("Revenue was 999 million. The sources do not mention the margin.", [], False),
     ("Revenue was 999 million [S1].", [], False),
+    # an uncited claim without a figure is not hidden either
+    ("Apple builds every iPhone in its own factories in California. "
+     "The sources do not mention the margin.", [], False),
+    # saying what the passages are about claims nothing
+    ("I do not know. The passages only cover net sales by product line.", [], True),
 ])
 def test_answer_declined_hides_no_invented_citation_or_figure(text, invalid, declined):
-    from types import SimpleNamespace
-    assert ui.answer_declined(text, SimpleNamespace(invalid_citations=invalid)) is declined
+    from rag.verify import verify_answer
+    report = verify_answer(text, [])
+    assert [n for n in report.invalid_citations if n == 9] == invalid
+    if "[S1]" in text:
+        report.invalid_citations = []  # S1 exists in the case described
+    assert ui.answer_declined(text, report) is declined
 
 
 def test_explain_grounding_says_a_declined_answer_has_nothing_to_verify():
@@ -371,3 +380,14 @@ def test_explain_grounding_names_what_was_not_checked():
     assert "Vérifiée en partie seulement : 1 affirmation(s) sans citation" in fr
     # on a failed answer the failure is the message, not the partial note
     assert "partly" not in ui.explain_grounding(0.1, 0.3, False, uncited=2)
+
+
+def test_a_markdown_image_in_an_answer_is_not_loaded():
+    out = ui.style_citations("![x](https://evil.example/p.png?q=secret) fine [S1]", 1)
+    assert "![" not in out and '<span class="cite">S1</span>' in out
+    assert "![" not in ui.without_images("![x][ref] [![a](b)](c)")
+
+
+def test_a_citation_after_an_exclamation_mark_is_still_a_badge():
+    out = ui.style_citations("Fines are high![S1]", 1)
+    assert out.endswith('<span class="cite">S1</span>') and "\\" not in out

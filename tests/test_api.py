@@ -661,3 +661,17 @@ def test_an_answered_ask_is_logged_with_the_gate_score(setup, client, monkeypatc
 def test_a_question_longer_than_the_cap_is_422(setup, client):
     resp = client.post("/api/ask", json={"corpus": "demo", "question": "x" * (config.MAX_QUESTION_CHARS + 1)})
     assert resp.status_code == 422
+
+
+def test_the_api_key_guards_every_route_but_health(setup, client, monkeypatch):
+    monkeypatch.setattr(config, "RAG_API_KEY", "k")
+    routes = ["/api/config", "/api/corpora", "/api/document?corpus=x&source=y"]
+    assert [client.get(r).status_code for r in routes] == [401, 401, 401]
+    assert client.get("/api/corpora", headers={"X-API-Key": "k"}).status_code == 200
+    assert client.get("/api/health").status_code == 200
+
+
+def test_health_does_not_wait_for_a_worker_thread():
+    """A sync route shares the thread pool with the asks, so slow ones would starve it."""
+    import inspect
+    assert inspect.iscoroutinefunction(api.health)

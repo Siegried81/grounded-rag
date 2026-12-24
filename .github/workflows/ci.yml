@@ -9,12 +9,14 @@ name: tests
 on:
   push:
   pull_request:
+  workflow_call:   # publish.yml runs this suite before it pushes an image
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The workflow name keeps a push to main from cancelling publish's own run.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

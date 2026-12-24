@@ -10,8 +10,8 @@
 ## Supported tags
 
 - `latest`: the current `main` branch
-- `X.Y.Z` and `X`: built when a git tag `vX.Y.Z` is pushed. No release is tagged yet, so these tags do not exist; until one is, pin a `sha-xxxxxxx` tag
-- `sha-xxxxxxx`: one specific commit
+- `sha-xxxxxxx`: one specific commit, the tag to pin
+- `X.Y.Z` and `X`: for tagged releases; there is none yet
 
 ## What is it?
 
@@ -22,7 +22,7 @@ The image runs the Streamlit UI on 8501 by default and the API on 8002 with anot
 ## How to use this image
 
 ```bash
-docker run -d -p 8501:8501 -e GROQ_API_KEY=... siegried/grounded-rag
+docker run -d -p 127.0.0.1:8501:8501 -v rag_index:/app/index -e GROQ_API_KEY=... siegried/grounded-rag
 # open http://localhost:8501
 
 # build the index once (persisted in the named volume)
@@ -40,9 +40,10 @@ at run time with `-e NAME=value` or `--env-file .env` (see `.env.example` in the
 | `LLM_PROVIDER` | `groq`, `openrouter`, `huggingface`, `azure_openai` or `ollama` |
 | `GROQ_API_KEY` | Groq key (free tier is enough) |
 | `OPENROUTER_API_KEY` | OpenRouter key |
-| `HF_TOKEN` | Hugging Face token; set, it adds Inference Providers to the fallback chain (paid from the account's credits) |
+| `HF_TOKEN` | Hugging Face token, adds it to the fallback chain (paid from your credits) |
 | `OLLAMA_URL` | Ollama server, e.g. `http://host.docker.internal:11434` |
 | `EMBED_PROVIDER` | embedding backend: `ollama`, `hosted`, `azure_openai` or `sentence_transformers` |
+| `VECTOR_INDEX` | `numpy` (default, in the process) or `qdrant` with `QDRANT_URL`; the repo's Compose file runs a Qdrant server |
 | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_EMBED_DEPLOYMENT` | Azure OpenAI, see `docs/azure.md` in the repository |
 
 ## Volumes

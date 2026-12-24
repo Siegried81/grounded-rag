@@ -1,6 +1,6 @@
-# Grounded RAG assistant: Streamlit app, optional local Ollama, one-shot ingestion.
+# Grounded RAG assistant: Streamlit app, Qdrant vector search, optional local Ollama, one-shot ingestion.
 #
-#   docker compose up --build                          # app only (hosted LLM, host Ollama or none)
+#   docker compose up --build                          # app + Qdrant (hosted LLM, host Ollama or none)
 #   docker compose --profile local-llm up --build      # app + bundled Ollama
 #   docker compose --profile tools run --rm ingest --corpus ai_act_sections
 #   docker compose --profile api up --build            # + JSON API / React UI on :8002
@@ -23,6 +23,12 @@ x-app-common: &app-common
     # `ollama` service, reached by its Compose service DNS name. To use an Ollama
     # running on the host instead, set OLLAMA_URL_IN_DOCKER=http://host.docker.internal:11434.
     OLLAMA_URL: ${OLLAMA_URL_IN_DOCKER:-http://ollama:11434}
+    # Dense search goes through the `qdrant` service below. VECTOR_INDEX=numpy in
+    # .env switches back to the in-process exact search. As for Ollama, a
+    # QDRANT_URL written for the host is not used here: set QDRANT_URL_IN_DOCKER
+    # to reach another server (Qdrant Cloud, with QDRANT_API_KEY in .env).
+    VECTOR_INDEX: ${VECTOR_INDEX:-qdrant}
+    QDRANT_URL: ${QDRANT_URL_IN_DOCKER:-http://qdrant:6333}
   extra_hosts:
     # Makes host.docker.internal resolve on Linux too (built in on Docker Desktop).
     - "host.docker.internal:host-gateway"
@@ -40,9 +46,12 @@ services:
     ports:
       # Host port: each app has its own, so all of them can run at once.
       # Override with UI_PORT in .env; the app still listens on 8501 inside.
-      - "${UI_PORT:-8502}:8501"
+      # Bound to this PC only, like the API: every question spends LLM quota.
+      - "127.0.0.1:${UI_PORT:-8502}:8501"
     restart: unless-stopped
     depends_on:
+      qdrant:
+        condition: service_healthy
       ollama:
         condition: service_healthy
         # Only enforced when the `local-llm` profile is active; without it the
@@ -70,6 +79,8 @@ services:
       start_period: 20s
       retries: 3
     depends_on:
+      qdrant:
+        condition: service_healthy
       ollama:
         condition: service_healthy
         required: false
@@ -86,6 +97,23 @@ services:
       ollama:
         condition: service_healthy
         required: false
+
+  # Vector search for the app and the API. Each process uploads its corpora on its
+  # first question, so there is no separate load step after an ingest.
+  qdrant:
+    # Same minor version as qdrant-client in requirements.lock.
+    image: qdrant/qdrant:v1.21.0
+    volumes:
+      - qdrant_data:/qdrant/storage
+    # Not published on the host: it has no key, and only the app and API need it.
+    healthcheck:
+      # The image ships neither curl nor python, so bash speaks HTTP to /readyz.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
 
   ollama:
     # Pinned to the Ollama release the project runs locally.
@@ -107,4 +135,5 @@ services:
 volumes:
   rag_index:
   rag_logs:
+  qdrant_data:
   ollama_models:

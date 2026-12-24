@@ -3,8 +3,7 @@
 The default setup runs on Groq, Ollama and an in-memory NumPy index. This page
 covers the Azure path: Azure OpenAI for answers and embeddings, Azure AI Search for
 dense retrieval, RAGAS scores with an Azure judge, and a meeting-action extractor.
-Every piece is opt-in. With no Azure setting nothing here runs and no published
-number changes. None of it has run on a real subscription yet; the tests use
+Every piece is opt-in, and none has run on a real subscription yet: the tests use
 stand-ins.
 
 ## What each setting switches on
@@ -94,30 +93,24 @@ the Docker image: its dependencies do not build on Python 3.14.
 
 How to read the RAGAS scores:
 
-- They only cover answerable questions that were answered. RAGAS does not know "cite
-  or refuse", so a correct refusal would score as a failure. Refusals stay measured
-  by `run_answer_eval.py`.
-- Context precision is the variant without a reference answer: the eval sets have
-  key facts and gold files, not reference answers. Retrieval recall against the gold
-  files is `scripts/run_eval.py`.
-- A judge does not give the same score twice, so each row is scored three times and
-  the summary shows the spread. A judge from the same deployment that wrote the
-  answers grades its own work: `--judge-deployment` picks another one.
+- They cover only answerable questions that were answered: RAGAS would count a correct
+  refusal as a failure. `run_answer_eval.py` measures refusals.
+- Context precision is the variant without a reference answer, since the eval sets hold
+  key facts, not full answers.
+- Each row is scored three times, because a judge does not repeat itself. A judge from the
+  deployment that wrote the answers grades its own work: `--judge-deployment` picks
+  another.
 
 ## Action extraction
 
-`rag/actions.py` reads a meeting transcript and returns the actions: title, owner,
-due date, the sentence it comes from, and a confidence. It is one LLM call with a
-fixed JSON schema, then checks in plain Python:
+`rag/actions.py` reads a meeting transcript and returns the actions: title, owner, due
+date, source sentence, confidence. After one LLM call, plain Python checks that:
 
-- the quoted sentence must be in the transcript;
-- the deadline words must be in the quoted sentence, and the weekday, day or month
-  they name must match the date;
-- the owner is matched to a directory (a JSON file here, Microsoft Graph in a
-  company). The model never sees the directory. A name that matches nobody, or two
-  people, gets no owner;
-- anything that fails a check is flagged for a person to review, never fixed by
-  guessing.
+- the quoted sentence is in the transcript;
+- the deadline words are in it and match the date;
+- the owner matches exactly one person in a directory the model never sees.
+
+Anything that fails is flagged for a person to review, never fixed by guessing.
 
 ```bash
 python scripts/extract_actions.py eval/actions/transcripts/m2_comite_controle_fr.txt \
@@ -135,7 +128,9 @@ meeting with no action at all.
 deployments, a free AI Search service, a Key Vault holding both keys, and a Container
 Apps app running the published image. The app reads the keys from the vault through
 its managed identity, so no key sits in an environment variable or in the script
-output.
+output. The app is public, so the script allows 20 questions a minute
+(`ASK_RATE_LIMIT_PER_MINUTE` changes that). Streamlit sees the address of Azure's proxy,
+not the visitor's, so expect all visitors to share that limit.
 
 ```bash
 az login
@@ -145,5 +140,4 @@ az group delete -n rg-grounded-rag --yes   # stop every cost
 ```
 
 The app scales to zero. Each cold start builds the indexes again, which takes a few
-minutes. The image must contain the Azure code, so
-build and publish it from a commit that has it.
+minutes.

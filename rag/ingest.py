@@ -56,16 +56,6 @@ def read_document(path) -> str:
     return path.read_text(encoding="utf-8-sig")  # a BOM would hide a `Context:` line
 
 
-def load_documents(corpus: str) -> list[tuple[str, str]]:
-    """Return (filename, text) for each supported, non-empty file of a corpus."""
-    docs = []
-    for path in document_paths(corpus):
-        text = read_document(path)
-        if text.strip():
-            docs.append((path.name, text))
-    return docs
-
-
 def _chunk_file(path: Path, corpus: str, chunker: str):
     """Chunk one document, page-aware for PDFs; an empty text file gives no chunk.
 

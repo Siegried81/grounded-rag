@@ -66,7 +66,7 @@ MMR_LAMBDA = float(os.getenv("MMR_LAMBDA", "0.6"))
 # "qdrant" proposes candidates from a Qdrant collection the same way faiss does
 # (rag/qdrant_index.py); the store still scores and orders them with its exact
 # cosine, so only recall is approximate. Needs `qdrant-client`
-# (requirements-optional.txt) and a reachable Qdrant at QDRANT_URL.
+# and a reachable Qdrant at QDRANT_URL. Compose and k8s set this value.
 # "azure_search" does the same with an Azure AI Search index
 # (rag/azure_search_index.py), over REST, so it needs no extra package, only
 # AZURE_SEARCH_ENDPOINT and an admin key.
@@ -253,10 +253,11 @@ HF_MODEL = os.getenv("HF_MODEL", "meta-llama/Llama-3.1-8B-Instruct")
 GROQ_MAX_WAIT_S = float(os.getenv("GROQ_MAX_WAIT_S", "65"))
 
 # /api/ask and /api/ask/stream spend LLM quota on every call. Both guards are
-# off by default, as in local development. RAG_API_KEY makes callers send it in
-# the X-API-Key header: for an API-only deploy, since the bundled React UI sends
-# none (a key shipped in a browser bundle is public anyway). The rate limit caps
-# asks per client IP over a sliding minute; 0 means no limit.
+# off by default, as in local development. RAG_API_KEY guards every /api route
+# but health, through the X-API-Key header: for an API-only deploy, since the
+# bundled React UI sends none (a key shipped in a browser bundle is public
+# anyway). The rate limit caps asks per client IP over a sliding minute; 0 means
+# no limit.
 RAG_API_KEY = os.getenv("RAG_API_KEY", "").strip()  # a stray space would lock every caller out
 ASK_RATE_LIMIT_PER_MINUTE = int(os.getenv("ASK_RATE_LIMIT_PER_MINUTE", "0"))
 # Longest question either front end accepts: a pasted document would cost a
