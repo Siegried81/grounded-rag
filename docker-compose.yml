@@ -117,7 +117,7 @@ services:
 
   ollama:
     # Pinned to the Ollama release the project runs locally.
-    image: ollama/ollama:0.40.18
+    image: ollama/ollama:0.40.25
     profiles: ["local-llm"]
     volumes:
       # Pulled models are several GB; a named volume keeps them across restarts.
