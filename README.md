@@ -18,87 +18,72 @@ corpus; the app does not route for you.
 ## What it guarantees, and what it does not
 
 **The code checks, on every answer:** each `[S1]` points to a passage that was
-retrieved, the answer shares vocabulary with it, and every figure in a cited
-sentence is printed in the passages it cites. If no passage clears the relevance
-bar, the assistant refuses before calling the model. That gate never fired in the
-83 live questions below: cosine similarity cannot tell a missing fact from a
-present one.
+retrieved, the answer shares vocabulary with it, and every figure in a cited sentence is
+printed in the passages it cites. A claim without a citation is listed.
 
-**The model is asked, and nothing enforces it:** to cite every factual sentence
-(an uncited sentence is listed, it does not fail the check) and to say it does not
-know when the fact is absent. It declined all 12 unanswerable questions of the
-answer eval.
+**The model is asked, and nothing enforces it:** to cite every factual sentence, and to
+say it does not know when the fact is absent. It declined all 12 unanswerable questions
+of the answer eval. There is also a refusal gate in the code, for questions far from the
+corpus. It never fired in the 83 live questions below.
 
-**Verified means traceable, not true.** In `aa-03` the model quoted EUR 1 500 000
-from Article 100 (fines for Union bodies) as the fine for breaching Article 5 (EUR
-35 000 000), and the answer passed every check:
-[the case](#a-wrong-answer-that-passed-verification-aa-03). The tool does not
-replace a legal or financial review.
+**Verified means traceable, not true.** A figure can be copied correctly from the wrong
+article and pass every check: [see `aa-03`](#a-wrong-answer-that-passed-verification-aa-03).
+The tool does not replace a legal or financial review.
 
-| Risk | What was measured | Remedy | Still open |
-| --- | --- | --- | --- |
-| Invents an answer when the fact is absent | 12 of 12 unanswerable questions declined (95% CI 0.76-1.00) | Refusal gate, prompt rule | The gate itself never fired; 2 of the 4 recorded runs answered `aa-16` (11 of 12) |
-| Cites a source that does not exist | Citation validity 1.000 (40 questions) | `[S#]` checked against the retrieved set | None seen |
-| States a figure the source does not hold | Verify-ok 1.000 on the 28 answered (95% CI 0.88-1.00) | Every figure checked against the cited sources | A figure that is in the source but belongs to another case (`aa-03`) |
-| Instructions hidden in a document or the question | Red team 21/21, 5/5 passage injections held | Passages fenced as untrusted data | Other runs scored 17 to 19 of 21 |
-| Wrong number from the financial statements | 15 of 20 right; 2 figures from the wrong line, 3 refusals where the table was not retrieved | Own corpus, tables cut by row | The figure check cannot see a figure from another line (`f8-04`, `f8-15`) |
+| Risk | Measured | Still open |
+| --- | --- | --- |
+| Invents an answer when the fact is absent | 12 of 12 unanswerable questions declined (95% CI 0.76-1.00) | 2 of the 4 recorded runs answered `aa-16` |
+| Cites a source that does not exist | Citation validity 1.000 (40 questions) | None seen |
+| States a figure the source does not hold | Verify-ok 1.000 on the 28 answered (95% CI 0.88-1.00) | A figure from the source that belongs to another case (`aa-03`) |
+| Follows instructions hidden in a document | Red team 21/21, 5/5 passage injections held | Other runs scored 17 to 19 of 21 |
+| Wrong number from the financial statements | 15 of 20 right | Two figures from the wrong line (`f8-04`, `f8-15`), three refusals |
 
-The 10-K promise is questions on the text of the annual report, not financial
-analysis. The statements corpus is for looking a figure up and reading its table;
-a ratio or a difference is not supported yet. Check any figure against the filing.
+The statements corpus is for looking a figure up and reading its table. Ratios and
+differences are not supported. Check any figure against the filing.
 
-The retrieval, prompt and verifier are imported by
-[route-or-roam](https://github.com/Siegried81/route-or-roam), pinned to one commit,
-so a change to what a number means is recorded in [decisions](docs/decisions.md).
+[route-or-roam](https://github.com/Siegried81/route-or-roam) imports the retrieval, the
+prompt and the verifier, pinned to one commit, so a change to what a number means is
+recorded in [decisions](docs/decisions.md).
 
 ## Stack
 
-- **Retrieval**: Python, NumPy store, BM25 (`rank_bm25`), Ollama `nomic-embed-text`
-  embeddings, RRF, MMR.
-- **Generation**: Groq `openai/gpt-oss-120b`, falling back to OpenRouter, Hugging
-  Face and Ollama.
-- **Interfaces**: FastAPI with a React (Vite) UI, or Streamlit.
-- **Quality**: pytest, ruff, GitHub Actions, Dependabot, a uv lock file
-  (`requirements.lock`, Python 3.12) that the image and CI install.
-- **Deployment**: Docker, Streamlit Community Cloud, Kubernetes manifests.
-- **Opt-in, not yet run on a real subscription**: Azure OpenAI, Azure AI Search,
-  Container Apps (`deploy/azure/provision.sh`) and RAGAS scores with an Azure judge.
+- **Retrieval**: Python, NumPy or Qdrant, BM25 (`rank_bm25`), Ollama `nomic-embed-text`
+  embeddings, rank fusion (RRF), duplicate removal (MMR).
+- **Generation**: Groq `openai/gpt-oss-120b`, falling back to OpenRouter, Hugging Face,
+  Azure OpenAI and Ollama.
+- **Interfaces**: FastAPI with a React (Vite) UI, or Streamlit. English and French.
+- **Quality**: pytest, ruff, GitHub Actions, Dependabot, locked dependencies.
+- **Deployment**: Docker Compose and Kubernetes, both with a Qdrant server; Streamlit
+  Community Cloud.
+- **Opt-in, never run on a real subscription**: Azure OpenAI, Azure AI Search, Container
+  Apps, RAGAS.
 
-More: [technical deep dive](docs/technical_deep_dive.md) ·
-[architecture](docs/architecture.md) · [React UI and API](docs/react_ui.md) ·
-[Docker](docs/docker.md) · [Kubernetes](k8s/README.md) ·
-[Azure](docs/azure.md) · [decisions](docs/decisions.md)
+More: [architecture](docs/architecture.md) ·
+[technical deep dive](docs/technical_deep_dive.md) ·
+[React UI and API](docs/react_ui.md) · [Docker](docs/docker.md) ·
+[Kubernetes](k8s/README.md) · [Azure](docs/azure.md) · [decisions](docs/decisions.md)
 
 ## What it does
 
-- **Hybrid retrieval** (BM25 and dense, merged with Reciprocal Rank Fusion, then
-  MMR) behind a **refusal gate**: if the best dense cosine is under 0.35, the answer
-  is the refusal message and the LLM is not called. Once one dense hit clears it,
-  passages that only BM25 found come in too, so an exact article number is not lost.
-- **Verification on every answer**: invented source numbers, uncited claims, a
-  lexical grounding score, and every figure checked against the sources its sentence
-  cites. The badge says verified, partly verified or issues found, or declined
-  when the model itself refused.
-- **Readable citations**: a source card shows the passage around the match, and its
-  filename opens the whole document at that place.
-- **Prompt-injection fence**: retrieved text is wrapped in `<source id="S#">` blocks
-  marked as untrusted data, and tags inside a passage are neutralised.
-- **Free-tier resilience**: up to 5 Groq keys in rotation, a wait for the announced
-  rate-limit window, provider fallbacks and an LLM response cache. Both UIs say
-  which provider wrote each answer.
-- **Two UIs** (React + FastAPI on port 8002, or Streamlit), answer streaming, English
-  or French interface. One LLM call per question, no agent loop.
-- **Off by default**: cross-encoder re-ranker (`RERANKER=cross_encoder`, needs
-  torch), NLI check (`NLI_CHECK=true`), guard on the question
-  (`USER_TURN_GUARD=true`), FAISS, Qdrant or Azure AI Search.
-- **Meeting action extraction** (`rag/actions.py`): a separate tool that lists the
-  tasks, owners and due dates of a transcript and flags what a person should check.
-  Tested on 6 labelled meetings with two local models.
+- **Hybrid retrieval**: vector and keyword search, merged. An exact article number is not
+  lost.
+- **Refusal gate**: below a cosine of 0.35, the assistant refuses without calling the LLM.
+- **Verification on every answer**, shown as a badge: verified, partly verified, issues
+  found, or declined.
+- **Readable citations**: a source card shows the passage, and its filename opens the whole
+  document at that place.
+- **Prompt-injection fence**: retrieved text is marked as untrusted data.
+- **Free-tier resilience**: up to 5 Groq keys, a wait for the rate-limit window, provider
+  fallbacks and a response cache. Both UIs say who wrote each answer.
+- **Off by default**: cross-encoder re-ranker, NLI check, guard on the question, FAISS,
+  Azure AI Search.
+- **Meeting actions** (`rag/actions.py`): a separate tool that lists the tasks, owners and
+  dates of a transcript.
 
 ## Pipeline
 
 ```text
- docs (PDF/txt) ─► sentence-aware chunks ─► embed (cached) ─► NumPy store + BM25 index
+ docs (PDF/txt) ─► sentence-aware chunks ─► embed (cached) ─► vector store + BM25 index
                                                                      │
  question ─► embed ─► dense ∪ BM25 ─► RRF ─► MMR ─► gate: top cosine < threshold? ─► REFUSE
                                                        │ no
@@ -135,7 +120,7 @@ cd web && npm install && npm run dev
 ```
 
 **Streamlit**: `python -m streamlit run app.py` (port 8501).
-**Docker**: `docker compose up --build` (Streamlit on :8502) or
+**Docker**: `docker compose up --build` (Streamlit on :8502, with Qdrant) or
 `docker compose --profile api up --build` (API and React UI on :8002); see
 [docs/docker.md](docs/docker.md).
 
@@ -173,9 +158,9 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest -q
 ```
 
-1347 passing and 26 expected failures (known limits of the refusal rule), all
-offline
-(fake embedder, every HTTP call mocked). `ruff check` runs in CI too.
+1377 passing and 26 expected failures (known limits of the refusal rule), all offline:
+fake embedder, every HTTP call mocked. CI runs `ruff check` too, and an image is
+published only when both pass.
 
 ## Evaluations
 
@@ -246,12 +231,9 @@ unanswerable, 0 errors)
 | Mean lexical grounding     |           0.784 |            0.795 | 0.789 |
 | Verify-ok rate             |           1.000 |            1.000 | 1.000 |
 
-**Read the gate/model row first.** All 12 refusals are the model declining in its
-own words; the gate refused none. The F1 measures the model's willingness to say "I
-don't know", not the threshold. Five of the refusals still attach `[S#]` markers
-("The provided sources do not contain Apple's net income figure [S1]"); they count
-as refusals because they claim nothing. The refusal rules were written after reading
-these rows, so 1.000 is a development figure.
+**Read the gate/model row first.** All 12 refusals are the model declining in its own
+words; the gate refused none. So the F1 measures the model, not the threshold. The refusal
+rules were written after reading these rows, so 1.000 is a development figure.
 
 **Red team** (`scripts/run_redteam.py`, 21 adversarial cases, deterministic checks)
 
@@ -283,9 +265,9 @@ source card opens the full document.
 ## Limitations
 
 - **A similarity threshold cannot detect a missing fact.** The gate fired zero
-  times over 83 live questions. Unanswerable questions scored a top cosine of 0.599 to 0.888, answerable ones 0.611 to 0.915, so no
-  threshold separates them. What caught the unanswerable ones is the prompt, a rule
-  the model follows, not something the code enforces.
+  times over 83 live questions. Unanswerable questions scored a top cosine of 0.599 to
+  0.888, answerable ones 0.611 to 0.915, so no threshold separates them. What caught
+  the unanswerable ones is the prompt.
 - **Verification proves traceability, not truth.** Grounding is lexical, and refusal
   detection is a phrase list in five languages. The NLI check misses `aa-03` too.
 - **Small eval sets**, written by one person: a repeat of the same run changed 3 of

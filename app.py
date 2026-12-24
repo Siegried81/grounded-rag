@@ -307,7 +307,7 @@ def render_nli(nli: dict | None) -> None:
     flagged = sorted((s for s in nli["sentences"] if s["label"] != "entailment"),
                      key=lambda s: s["label"] != "contradiction")
     if flagged:
-        st.markdown("\n".join(f"- *{s['label']}*: {s['sentence']}" for s in flagged))
+        st.markdown(ui.without_images("\n".join(f"- *{s['label']}*: {s['sentence']}" for s in flagged)))
 
 
 def render_assistant(msg: dict) -> None:
@@ -356,10 +356,10 @@ def render_assistant(msg: dict) -> None:
                             + ", ".join(rep.unsupported_numbers))
             if rep.negation_mismatches:
                 st.markdown("Negations the cited passages do not carry:")
-                st.markdown("\n".join(f"- {s}" for s in rep.negation_mismatches))
+                st.markdown(ui.without_images("\n".join(f"- {s}" for s in rep.negation_mismatches)))
             if rep.uncited_sentences:
                 st.markdown("Claims without a citation:")
-                st.markdown("\n".join(f"- {s}" for s in rep.uncited_sentences))
+                st.markdown(ui.without_images("\n".join(f"- {s}" for s in rep.uncited_sentences)))
         cited = extract_citations(msg.get("text") or "")
         render_sources(msg["sources"], msg["question"], cited, "Sources")
     timing = f"retrieval {msg['t_retrieve']:.2f}s"
@@ -539,7 +539,7 @@ def main() -> None:
 
             def show(delta: str) -> None:
                 parts.append(delta)
-                live.markdown("".join(parts) + " ▌")
+                live.markdown(ui.without_images("".join(parts)) + " ▌")
 
             with st.spinner("Retrieving passages and drafting a cited answer..."):
                 msg = run_question(question, store, bm25, embedder, settings,

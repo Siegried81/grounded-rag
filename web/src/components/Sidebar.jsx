@@ -49,11 +49,10 @@ export default function Sidebar({
   return (
     <>
       <div className={`scrim ${open ? "show" : ""}`} onClick={onClose} aria-hidden="true" />
-      {/* React 18 only forwards `inert` as a string attribute, hence "" / undefined. */}
       <aside
         className={`sidebar ${open ? "open" : ""}`}
         aria-label={t("settings")}
-        inert={isDrawer && !open ? "" : undefined}
+        inert={isDrawer && !open}
       >
         <div className="sidebar-head">
           <span className="brand">{t("settings")}</span>

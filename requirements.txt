@@ -6,6 +6,8 @@ pypdf>=7.2.0
 streamlit>=1.67.0
 fastapi>=0.165.0
 uvicorn>=0.54.0
+# VECTOR_INDEX=qdrant, what Compose and the k8s manifests run.
+qdrant-client>=1.21.0
 
 # Optional: EMBED_PROVIDER=sentence_transformers runs the embedding model in
 # this process instead of calling the Ollama daemon. Left out of the install

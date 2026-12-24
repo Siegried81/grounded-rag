@@ -183,7 +183,7 @@ def chunk_contextual_text(
     than the room is cut at sentence boundaries by `smart_chunk_text`, and each
     piece gets the same top; only a single sentence longer than the room runs
     over `size`. Ids follow f"{corpus}:{source}:{ordinal}", and `meta["kind"]`
-    is "lines" for packed lines and "prose" for a cut paragraph.
+    is "table" for packed lines and "prose" for a cut paragraph.
     """
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     context = lines[0][len(CONTEXT_PREFIX):].strip()

@@ -327,3 +327,17 @@ def test_ef_search_reaches_qdrant_as_hnsw_ef_and_limit_is_top_k(monkeypatch):
     (query,) = module.queries
     assert query["limit"] == 5
     assert query["search_params"].hnsw_ef == 64
+
+
+def test_a_large_store_is_uploaded_in_batches(monkeypatch):
+    from rag import qdrant_index
+    monkeypatch.setattr(qdrant_index, "UPSERT_BATCH", 8)
+    calls = []
+    fake = _fake_qdrant(on_upsert=lambda: calls.append(1))
+    _install(monkeypatch, fake)
+    monkeypatch.setattr(config, "VECTOR_INDEX", "qdrant")
+    store, vecs = _store(n=20, zero_row=False)
+    store.search(vecs[0].tolist(), 3)
+    assert len(calls) == 3
+    ((points),) = fake.server.values()
+    assert sorted(points) == list(range(20))

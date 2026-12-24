@@ -1,9 +1,11 @@
 """Offline tests for retrieval metrics and query logging."""
 
+import json
+
 import pytest
 
-from rag.logging_utils import log_query, read_log
-from rag.metrics import hit_rate_at_k, mrr, precision_at_k, recall_at_k
+from rag.logging_utils import log_query
+from rag.metrics import hit_rate_at_k, mrr, recall_at_k
 
 IDS = ["a", "b", "c", "d"]
 
@@ -32,29 +34,16 @@ def test_mrr():
     assert mrr([], {"a"}) == 0.0
 
 
-def test_precision_at_k():
-    assert precision_at_k(IDS, {"a", "c"}, 4) == 0.5
-    assert precision_at_k(IDS, {"a"}, 2) == 0.5
-    assert precision_at_k(["a", "b"], {"a", "b"}, 10) == 1.0  # short list
-    assert precision_at_k(IDS, {"z"}, 3) == 0.0
-    assert precision_at_k([], {"a"}, 3) == 0.0
-    assert precision_at_k(IDS, {"a"}, 0) == 0.0
-
-
 def test_log_roundtrip(tmp_path):
     p = tmp_path / "sub" / "q.jsonl"
     log_query(p, question="q1", corpus="c", n_retrieved=2, top_score=0.8,
               refused=False, extra={"k": 4})
     log_query(p, question="q2", corpus="c", n_retrieved=0, top_score=None, refused=True)
-    rows = read_log(p)
+    rows = [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines()]
     assert [r["question"] for r in rows] == ["q1", "q2"]
     assert rows[0]["k"] == 4 and rows[0]["top_score"] == 0.8
     assert rows[1]["refused"] is True and rows[1]["top_score"] is None
     assert "T" in rows[0]["timestamp"]
-
-
-def test_read_log_missing(tmp_path):
-    assert read_log(tmp_path / "nope.jsonl") == []
 
 
 def test_log_query_never_raises(tmp_path):

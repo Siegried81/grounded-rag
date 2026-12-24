@@ -20,15 +20,12 @@ in the fix unless you prefer otherwise.
 ## Secrets
 
 Every key and token is read from the environment: a local `.env` that git ignores,
-or the platform's secrets on a host (Streamlit Community Cloud secrets, Azure
-Key Vault for Container Apps, the `rag-secrets` Secret in `k8s/`).
-`.env.example` lists the names with empty values. A credential that appears in this repository's history is a
-vulnerability in its own right: report it the same way, and it will be revoked, not
-just deleted.
+or the platform's secrets on a host. `.env.example` lists the names with empty values. A
+credential found in this repository's history is a vulnerability: report it the same way,
+and it will be revoked, not just deleted.
 
-`.pre-commit-config.yaml` runs gitleaks on each commit once the hook is installed,
-and a key in the staged diff then blocks the commit. Install it once per clone, after
-the dev requirements: `pre-commit install`. CI does not run gitleaks.
+Run `pre-commit install` once per clone: gitleaks then blocks a commit that holds a key.
+CI does not run gitleaks.
 
 Keys the code reads: `GROQ_API_KEY*`, `OPENROUTER_API_KEY`, `HF_TOKEN`,
 `HOSTED_EMBED_API_KEY`, `QDRANT_API_KEY`, `AZURE_OPENAI_API_KEY`,

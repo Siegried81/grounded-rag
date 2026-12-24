@@ -207,3 +207,17 @@ def test_a_failed_request_is_not_cached(monkeypatch, tmp_path):
     with pytest.raises(llm.LLMError):
         llm.complete("p", order=["groq"])
     assert not (tmp_path / "cache").exists() or not any((tmp_path / "cache").iterdir())
+
+
+@pytest.mark.parametrize("headers, expected", [
+    # Groq sends all three; the token window reopening in 120 ms is not the wait.
+    ({"retry-after": "40", "x-ratelimit-reset-tokens": "120ms",
+      "x-ratelimit-reset-requests": "2m"}, 40.0),
+    ({"x-ratelimit-reset-tokens": "120ms", "x-ratelimit-reset-requests": "30s"}, 30.0),
+    ({"retry-after": "0", "x-ratelimit-reset-tokens": "9s"}, None),
+    ({}, None),
+])
+def test_the_announced_wait_is_retry_after_then_the_longest_reset(headers, expected):
+    from types import SimpleNamespace
+    exc = SimpleNamespace(response=_Resp(429, headers=headers))
+    assert llm._rate_limit_wait(exc) == expected

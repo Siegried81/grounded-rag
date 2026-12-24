@@ -25,7 +25,7 @@ How it differs from the Qdrant backend, and why:
   default) is reused like the Qdrant backend does, clamped into that range.
 
 Document key `i` (a string, as Azure requires) is row `i` of the store's
-matrix. The free tier allows three indexes, enough for the two shipped corpora:
+matrix. The free tier allows three indexes, enough for the three shipped corpora:
 one index per store, named `<AZURE_SEARCH_INDEX>-<index dir>`.
 """
 
@@ -33,18 +33,24 @@ from __future__ import annotations
 
 import hashlib
 import re
+import threading
 import time
 
 import numpy as np
 import requests
 
 import config
+from rag.ann import _unit_rows
 
 API_VERSION = "2024-07-01"
 TIMEOUT_S = 60
 UPLOAD_BATCH = 100      # documents per upload request, far below Azure's 1000 / 16 MB caps
 READY_POLLS = 60        # seconds to wait for uploaded documents to become searchable
 EF_SEARCH_RANGE = (100, 1000)
+# One lock for the module, not per object: two first requests can each build their
+# own AzureSearchIndex over the same remote index.
+# shortcut: covers one process, enough while provision.sh caps the app at one replica.
+_READY_LOCK = threading.Lock()
 
 
 def index_name(prefix: str, index_dir_name: str) -> str:
@@ -54,12 +60,6 @@ def index_name(prefix: str, index_dir_name: str) -> str:
     """
     name = re.sub(r"[^a-z0-9]+", "-", f"{prefix}-{index_dir_name}".lower()).strip("-")
     return name[:128].rstrip("-")
-
-
-def _unit_rows(vectors: np.ndarray) -> np.ndarray:
-    """Rows scaled to unit length; a zero row stays zero (cosine 0, as in store.search)."""
-    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
-    return np.divide(vectors, norms, out=np.zeros_like(vectors), where=norms > 0)
 
 
 class AzureSearchIndex:
@@ -155,8 +155,14 @@ class AzureSearchIndex:
 
     def _ensure_ready(self) -> None:
         """Reuse the index when it is current, else rebuild it; once per process."""
-        if self._ready:
+        if self._ready:  # a ready corpus never waits for another one's upload
             return
+        with _READY_LOCK:
+            if not self._ready:
+                self._prepare()
+
+    def _prepare(self) -> None:
+        """Check the settings, then rebuild the remote index unless it is current."""
         if not (self._endpoint and self._api_key):
             raise RuntimeError(
                 "VECTOR_INDEX=azure_search needs AZURE_SEARCH_ENDPOINT and an admin "

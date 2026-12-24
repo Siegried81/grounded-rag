@@ -49,13 +49,11 @@ from rag.answer_metrics import (  # noqa: E402
     summarize_by_corpus,
 )
 from rag.embed import get_embedder  # noqa: E402
-from rag.lexical import BM25Index  # noqa: E402
 from rag.logging_utils import never_crash_on_console_encoding  # noqa: E402
 from rag.nli import nli_summary  # noqa: E402
 from rag.retrieve import retrieve, top_dense_score  # noqa: E402
 from rag.stats import wilson  # noqa: E402
-from rag.store import VectorStore  # noqa: E402
-from scripts.run_eval import load_eval  # noqa: E402
+from scripts.run_eval import load_corpus, load_eval  # noqa: E402
 
 DEFAULT_CORPORA = ["ai_act_sections", "filings_sections"]
 DEFAULT_OUT = config.ROOT / "logs" / "answer_eval_results.jsonl"
@@ -142,19 +140,6 @@ def with_intervals(summaries: dict[str, dict], rows: list[dict]) -> dict[str, di
         summary["verify_ok_count"] = sum(1 for r in checked if r["verify_ok"])
         summary["ci"] = {key: wilson(*count(summary)) for key, count in _BINOMIAL.items()}
     return summaries
-
-
-def load_corpus(corpus: str):
-    """Load the vector store and optional BM25 index for a corpus, as run_eval and the app do.
-
-    An older index without bm25.json is dense-only, exactly like the app.
-    """
-    store = VectorStore.load(config.index_path(corpus))
-    try:
-        bm25 = BM25Index.load(config.bm25_path(corpus))
-    except FileNotFoundError:
-        bm25 = None
-    return store, bm25
 
 
 def evaluate_item(item: dict, corpus: str, store, bm25, embedder, k: int, mode: str,

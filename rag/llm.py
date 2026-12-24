@@ -177,17 +177,22 @@ def _seconds(value: str | None) -> float | None:
 
 
 def _rate_limit_wait(exc: Exception) -> float | None:
-    """Seconds a 429 error says to wait (retry-after, else the reset headers)."""
+    """Seconds a 429 error says to wait: retry-after, else the longest reset header.
+
+    Groq sends one reset per limit (tokens, requests) without saying which one was
+    hit, so the shortest can reopen while the other still refuses.
+    """
     resp = getattr(exc, "response", None)
     if resp is None or getattr(resp, "status_code", None) != 429:
         return None
     headers = getattr(resp, "headers", None) or {}
-    waits = [
-        _seconds(headers.get(h))
-        for h in ("retry-after", "x-ratelimit-reset-tokens", "x-ratelimit-reset-requests")
-    ]
-    waits = [w for w in waits if w is not None and w > 0]
-    return min(waits) if waits else None
+    wait = _seconds(headers.get("retry-after"))
+    if wait is None:
+        wait = max(
+            _seconds(headers.get("x-ratelimit-reset-tokens")) or 0,
+            _seconds(headers.get("x-ratelimit-reset-requests")) or 0,
+        )
+    return wait if wait > 0 else None
 
 
 def _groq(prompt: str, system: str | None, call=_openai_style):

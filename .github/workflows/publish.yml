@@ -1,7 +1,8 @@
 name: publish images
 
-# Builds every image listed in the matrix below, starts it, checks that its UI or
-# API actually answers, and only then pushes it to two registries:
+# Runs the test suite, builds every image listed in the matrix below, starts it,
+# checks that its UI or API actually answers, and only then pushes it to two
+# registries:
 #
 #   - GitHub Container Registry: ghcr.io/siegried81/<image>
 #     Uses the built-in GITHUB_TOKEN, so it works with zero setup.
@@ -9,7 +10,7 @@ name: publish images
 #     Only when the repo has the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets;
 #     without them the Docker Hub steps are skipped and GHCR still publishes.
 #
-# This file is the same in every project; only the `matrix.include` list changes.
+# This file is the same in every project (each has its ci.yml); only the `matrix.include` list changes.
 
 on:
   push:
@@ -28,7 +29,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   publish:
+    needs: tests   # a red suite never becomes `latest`
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false    # one broken image must not block the others

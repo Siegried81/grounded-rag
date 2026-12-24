@@ -425,3 +425,29 @@ def test_list_markers_are_not_figures(answer):
 def test_a_wrong_figure_in_a_list_item_is_still_flagged():
     src = _src("Fines reach EUR 15 000 000.")
     assert verify_answer("1) Fines reach EUR 35 million [S1]", [src]).unsupported_numbers != []
+
+
+@pytest.mark.parametrize("scale", ["billion", "trillion", "thousand", "Milliarden", "bn", "biljoen"])
+def test_the_same_digits_with_another_scale_word_are_not_supported(scale):
+    sources = [_src("Fines of up to EUR 35 million may be imposed on operators.", 1)]
+    r = verify_answer(f"Fines of up to EUR 35 {scale} may be imposed on operators [S1].", sources)
+    assert not r.ok and len(r.unsupported_numbers) == 1
+
+
+@pytest.mark.parametrize("figure", ["EUR 35m", "EUR 35 mln", "EUR 0.035 bn", "EUR 35 million"])
+def test_short_scale_words_match_the_spelled_out_figure(figure):
+    sources = [_src("Fines of up to EUR 35 000 000 may be imposed on operators.", 1)]
+    r = verify_answer(f"Fines of up to {figure} may be imposed on operators [S1].", sources)
+    assert r.unsupported_numbers == []
+
+
+def test_a_short_uncited_figure_is_an_uncited_claim():
+    sources = [_src("Fines of up to EUR 35 million may be imposed on operators.", 1)]
+    cited = "Fines of up to EUR 35 million may be imposed on operators [S1]."
+    r = verify_answer(f"Revenue was $999 billion. {cited}", sources)
+    assert r.uncited_sentences == ["Revenue was $999 billion."]
+    assert r.ok and not r.strict_ok
+    # list numbers, lines that introduce the next one, headings and names claim nothing
+    for lead in ("1.\n", "In 2025:\n", "**In 2025:**\n", "## 2. Obligations in 2026\n",
+                 "See Article 6. ", "It applies to GPT-4. "):
+        assert verify_answer(lead + cited, sources).strict_ok, lead

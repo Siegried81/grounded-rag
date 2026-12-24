@@ -1,12 +1,12 @@
 # Kubernetes manifests for grounded-rag.
 # Ported from docker-compose.yml: app (Streamlit, 8501), api (uvicorn, 8002),
-# the one-shot ingest (index builder) as a Job, and the Ollama Deployment (11434).
+# the one-shot ingest (index builder) as a Job, Qdrant (6333) and Ollama (11434).
 # A single RAG app runs fine on Compose or a PaaS; k8s here is to practise the
 # objects (Deployment, Service, Job, PVC, Secret). See README.md.
 #
 # Secrets (API keys, formerly .env) come from a Secret named "rag-secrets".
 # Persistent storage mirrors the Compose named volumes rag_index and rag_logs,
-# plus ollama models. The corpus data is baked into the image (Compose mounted
+# qdrant_data and ollama_models. The corpus data is baked into the image (Compose mounted
 # ./data read-only); mount a read-only PVC instead if you keep corpora outside.
 #
 # The image is `siegried/grounded-rag:latest` with imagePullPolicy IfNotPresent so
@@ -43,6 +43,16 @@ spec:
   resources:
     requests:
       storage: 20Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rag-qdrant
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
 ---
 # ---- ingest: build the index once, then exit (Compose profile "tools") ----
 apiVersion: batch/v1
@@ -184,6 +194,10 @@ spec:
           env:
             - name: OLLAMA_URL
               value: "http://rag-ollama:11434"
+            - name: VECTOR_INDEX
+              value: qdrant
+            - name: QDRANT_URL
+              value: "http://rag-qdrant:6333"
           envFrom:
             - secretRef:
                 name: rag-secrets
@@ -293,6 +307,10 @@ spec:
           env:
             - name: OLLAMA_URL
               value: "http://rag-ollama:11434"
+            - name: VECTOR_INDEX
+              value: qdrant
+            - name: QDRANT_URL
+              value: "http://rag-qdrant:6333"
           envFrom:
             - secretRef:
                 name: rag-secrets
@@ -332,6 +350,82 @@ spec:
   ports:
     - port: 8002
       targetPort: 8002
+---
+# ---- qdrant: vector search for the app and the api ----
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-qdrant
+  labels:
+    app: rag-qdrant
+spec:
+  replicas: 1
+  # Two servers can't share one storage folder: stop the old pod first.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: rag-qdrant
+  template:
+    metadata:
+      labels:
+        app: rag-qdrant
+    spec:
+      # uid 1000 is the user the -unprivileged image creates for its own files.
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: qdrant
+          # Same minor version as qdrant-client in requirements.lock.
+          image: qdrant/qdrant:v1.21.0-unprivileged
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          ports:
+            - containerPort: 6333
+          volumeMounts:
+            - name: storage
+              mountPath: /qdrant/storage
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 6333
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 6333
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 3
+      volumes:
+        - name: storage
+          persistentVolumeClaim:
+            claimName: rag-qdrant
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-qdrant
+spec:
+  selector:
+    app: rag-qdrant
+  ports:
+    - port: 6333
+      targetPort: 6333
 ---
 # ---- ollama: bundled local LLM, with persistent model storage ----
 apiVersion: apps/v1

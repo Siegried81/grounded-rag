@@ -41,17 +41,3 @@ def mrr(retrieved_ids: list[str], relevant_ids: set[str]) -> float:
         if rid in relevant_ids:
             return 1.0 / rank
     return 0.0
-
-
-def precision_at_k(retrieved_ids: list[str], relevant_ids: set[str], k: int) -> float:
-    """Fraction of the top-k results that are relevant.
-
-    The denominator is the number of results actually returned (at most k), so a
-    short list is not penalised for missing slots. Empty list or k <= 0 gives 0.0.
-    """
-    if k <= 0:
-        return 0.0
-    top = retrieved_ids[:k]
-    if not top:
-        return 0.0
-    return sum(1 for i in top if i in relevant_ids) / len(top)

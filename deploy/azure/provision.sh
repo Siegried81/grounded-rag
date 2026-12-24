@@ -88,6 +88,7 @@ az containerapp update -g "$RG" -n "$APP_NAME" -o none \
   --command sh -c "python cli.py ingest --corpus ai_act_sections && python cli.py ingest --corpus filings_sections && python cli.py ingest --corpus filings_statements && exec python -m streamlit run app.py --server.port=8501 --server.address=0.0.0.0" \
   --set-env-vars \
     LLM_PROVIDER=azure_openai LLM_FALLBACK=false \
+    ASK_RATE_LIMIT_PER_MINUTE="${ASK_RATE_LIMIT_PER_MINUTE:-20}" \
     EMBED_PROVIDER=azure_openai VECTOR_INDEX=azure_search \
     AZURE_OPENAI_ENDPOINT="$OPENAI_ENDPOINT" \
     AZURE_OPENAI_DEPLOYMENT=chat AZURE_OPENAI_EMBED_DEPLOYMENT=embed \
