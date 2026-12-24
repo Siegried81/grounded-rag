@@ -216,6 +216,15 @@ def test_llm_error_hint_names_env_vars():
     assert "GROQ_API_KEY" in hint and "OPENROUTER_API_KEY" in hint and "OLLAMA_URL" in hint
 
 
+def test_llm_error_hint_does_not_blame_groq_for_another_missing_key():
+    """Groq out of quota, OpenRouter without a key: the Groq key is set."""
+    hint = ui.llm_error_hint(
+        "All LLM providers failed: groq: 429 Too Many Requests; openrouter: no API key", "groq",
+    )
+    assert "rate limit" in hint and "OPENROUTER_API_KEY" in hint
+    assert "set `GROQ_API_KEY`" not in hint
+
+
 def test_llm_error_hint_rate_limit_and_fallback():
     assert "rate limit" in ui.llm_error_hint("groq: 429 Too Many Requests", "groq")
     assert "LLM_PROVIDER" in ui.llm_error_hint("something odd", "groq")

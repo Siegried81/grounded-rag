@@ -130,9 +130,10 @@ Secrets (the same block, with comments, is in `.streamlit/secrets.toml.example`)
 ```toml
 EMBED_PROVIDER = "hosted"
 HOSTED_EMBED_BASE_URL = "https://openrouter.ai/api/v1"   # any OpenAI-compatible /embeddings endpoint
-HOSTED_EMBED_MODEL = "nvidia/nemotron-3.5-embed-1b:free"
+HOSTED_EMBED_MODEL = "nvidia/nemotron-3.5-embed-1b"
 HOSTED_EMBED_API_KEY = "..."                             # the OpenRouter key
 GROQ_API_KEY = "..."
+OPENROUTER_API_KEY = "..."                               # answers when the Groq quota is used up
 AUTO_INGEST = "ai_act_sections,filings_sections,filings_statements"
 ASK_RATE_LIMIT_PER_MINUTE = "5"                          # questions per IP per minute
 ```
