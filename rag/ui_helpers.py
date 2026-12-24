@@ -601,7 +601,7 @@ def llm_error_hint(error_message: str, provider: str) -> str:
     """
     msg = error_message.lower()
     steps = []
-    if "groq: no api key" in msg or (provider == "groq" and "no api key" in msg):
+    if "groq: no api key" in msg:
         steps.append("set `GROQ_API_KEY` in `.env` (free key at console.groq.com)")
     if "openrouter: no api key" in msg:
         steps.append("or set `OPENROUTER_API_KEY`")

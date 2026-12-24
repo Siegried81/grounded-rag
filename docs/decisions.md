@@ -301,11 +301,12 @@ the paths and the links the docs state.
 - A case that expects an answer and gets a refusal is flagged (`cite-01`, `lang-01`)
   without changing pass or fail.
 
-## 2026-11-15: The hosted app uses an uncalibrated threshold
+## 2026-11-15: The hosted app uses an uncalibrated threshold (updated 2026-12-24)
 
-Streamlit Cloud embeds with `nvidia/nemotron-3.5-embed-1b:free` on OpenRouter. Every
-published table uses `nomic-embed-text`, and 0.35 was chosen on that model's scale. If
-the hosted app refuses good questions or answers off-topic ones, run
+Streamlit Cloud embeds with `nvidia/nemotron-3.5-embed-1b` on OpenRouter. It used the
+`:free` variant until 2026-12-24, when that one answered HTTP 400 and no index could
+be built. Every published table uses `nomic-embed-text`, and 0.35 was chosen on that
+model's scale. If the hosted app refuses good questions or answers off-topic ones, run
 `scripts/run_eval.py` with its embedder first.
 
 ## 2026-11-10: MMR's relevance in hybrid mode is the fused rank
