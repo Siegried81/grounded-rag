@@ -37,12 +37,13 @@ function LanguageControls({ config, answerLang, onAnswerLang }) {
   );
 }
 
-export default function Header({ config, corpus, mode, answerLang, onAnswerLang, onToggleSidebar }) {
+export default function Header({ config, corpus, mode, answerLang, onAnswerLang, onToggleSidebar, toggleRef }) {
   const { t } = useT();
   return (
     <header className="header">
       <div className="header-top">
         <button
+          ref={toggleRef}
           type="button"
           className="icon-btn sidebar-toggle"
           onClick={onToggleSidebar}

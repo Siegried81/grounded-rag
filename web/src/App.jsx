@@ -3,7 +3,7 @@ import { ASK_TIMEOUT_MS, ask, askStream, getConfig, getCorpora, retryWhileStarti
 import { useT } from "./i18n.js";
 import { Inline } from "./markdown.jsx";
 import Header from "./components/Header.jsx";
-import Sidebar from "./components/Sidebar.jsx";
+import Sidebar, { useIsDrawer } from "./components/Sidebar.jsx";
 import EmptyState from "./components/EmptyState.jsx";
 import Composer from "./components/Composer.jsx";
 import Turn from "./components/Turn.jsx";
@@ -23,6 +23,14 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const isDrawer = useIsDrawer();
+  const drawerOpen = isDrawer && sidebarOpen;
+  const toggleRef = useRef(null);
+  // Closing the drawer gives focus back to the button that opened it.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    return () => toggleRef.current?.focus();
+  }, [drawerOpen]);
   // Last turn that finished ({ id, status }): drives the scroll to its answer
   // and the screen-reader announcement, both of which happen once per turn.
   const [finished, setFinished] = useState(null);
@@ -150,7 +158,7 @@ export default function App() {
             })
           : await ask(body, uiLang);
         updateTurn(c, id, { status: "done", result });
-        setFinished({ id, status: result.refused ? "refused" : "done" });
+        setFinished({ id, status: result.error ? "failed" : result.refused ? "refused" : "done" });
       } catch (e) {
         // AbortSignal.timeout rejects with TimeoutError (AbortError in older
         // browsers); its message is not meant for users, so translate it.
@@ -196,20 +204,24 @@ export default function App() {
     <div className="layout">
       <Sidebar
         open={sidebarOpen}
+        isDrawer={isDrawer}
         onClose={() => setSidebarOpen(false)}
         corpora={corpora}
         corpus={corpus}
-        onCorpus={(c) => {
-          setCorpus(c);
-          setSidebarOpen(false);
-        }}
+        onCorpus={setCorpus}
         settings={settings}
         onSettings={setSettings}
         config={config}
         onClear={clear}
         canClear={turns.length > 0 && !busy}
       />
-      <main className="main">
+      {/* The thread itself is not a live region: that would make screen
+          readers read every source card. One status line announces the
+          outcome of a turn instead; the loading indicator has its own.
+          Outside <main>, which is inert while the drawer is open. */}
+      <div className="sr-only" role="status">{announcement}</div>
+      {/* Behind the open drawer, `inert` keeps Tab off the covered page. */}
+      <main className="main" inert={drawerOpen}>
         <Header
           config={config}
           corpus={current?.label || corpus}
@@ -217,11 +229,8 @@ export default function App() {
           answerLang={answerLang}
           onAnswerLang={setAnswerLang}
           onToggleSidebar={() => setSidebarOpen(true)}
+          toggleRef={toggleRef}
         />
-        {/* The thread itself is not a live region: that would make screen
-            readers read every source card. One status line announces the
-            outcome of a turn instead; the loading indicator has its own. */}
-        <div className="sr-only" role="status">{announcement}</div>
         <div className="thread">
           {config && corpora.length === 0 && (
             <div className="banner warn">
