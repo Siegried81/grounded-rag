@@ -479,7 +479,8 @@ def explain_grounding(score: float, min_grounding: float, ok: bool, lang: str = 
         text = (
             f"{score:.0%} des mots porteurs de sens de la réponse figurent dans les passages "
             f"qu'elle cite ({verdict} le seuil de {min_grounding:.0%}, et chaque citation doit "
-            "exister). C'est un contrôle lexical, pas une preuve que le sens est préservé."
+            "exister). C'est un contrôle lexical, pas une preuve que le sens est préservé "
+            "ou que la réponse est complète : une longue liste peut continuer dans un passage non retrouvé."
         )
         if not ok and passed_bar:
             if figures:
@@ -501,7 +502,8 @@ def explain_grounding(score: float, min_grounding: float, ok: bool, lang: str = 
     text = (
         f"{score:.0%} of the answer's content words appear in the passages it cites "
         f"({verdict} the {min_grounding:.0%} bar, and every citation must exist). "
-        "It is a lexical check, not proof the meaning is preserved."
+        "It is a lexical check, not proof that the meaning is preserved or the answer complete: "
+        "a long list can continue in a passage that was not retrieved."
     )
     if not ok and passed_bar:
         if figures:

@@ -400,3 +400,9 @@ def test_a_markdown_image_in_an_answer_is_not_loaded():
 def test_a_citation_after_an_exclamation_mark_is_still_a_badge():
     out = ui.style_citations("Fines are high![S1]", 1)
     assert out.endswith('<span class="cite">S1</span>') and "\\" not in out
+
+
+def test_explain_grounding_says_the_answer_may_be_incomplete():
+    # Article 5 of the AI Act spans six chunks: a cited, "verified" answer can list one item of eight.
+    assert "or the answer complete" in ui.explain_grounding(0.92, 0.3, ok=True)
+    assert "que la réponse est complète" in ui.explain_grounding(0.92, 0.3, ok=True, lang="fr")

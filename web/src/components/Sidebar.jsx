@@ -6,7 +6,7 @@ import { Inline } from "../markdown.jsx";
 const DRAWER_QUERY = "(max-width: 860px)";
 
 /** True when the sidebar is an off-canvas drawer (narrow screens). */
-function useIsDrawer() {
+export function useIsDrawer() {
   const [narrow, setNarrow] = useState(() => window.matchMedia(DRAWER_QUERY).matches);
   useEffect(() => {
     const mq = window.matchMedia(DRAWER_QUERY);
@@ -18,12 +18,11 @@ function useIsDrawer() {
 }
 
 export default function Sidebar({
-  open, onClose, corpora, corpus, onCorpus, settings, onSettings, config, onClear, canClear,
+  open, isDrawer, onClose, corpora, corpus, onCorpus, settings, onSettings, config, onClear, canClear,
 }) {
   const { t } = useT();
   const current = corpora.find((c) => c.name === corpus);
   const set = (patch) => onSettings({ ...settings, ...patch });
-  const isDrawer = useIsDrawer();
   const closeRef = useRef(null);
 
   // Drawer behaviour: the closed drawer is only translated off-screen, so
