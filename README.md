@@ -15,6 +15,10 @@ corpus; the app does not route for you.
 - Apple 10-K, text: *What fine did the European Commission impose on Apple under the DMA?* *Why is Apple's dependence on iPhone sales a risk factor?*
 - Apple 10-K, statements: *What were Apple's total assets at the end of fiscal 2025?* *How much cash did operating activities generate?*
 
+**Live demo:** [Streamlit](https://grounded-rag-sieg.streamlit.app/). Docker image:
+[`siegried/grounded-rag`](https://hub.docker.com/r/siegried/grounded-rag).
+The app sleeps when nobody uses it: click the wake-up button and wait about a minute.
+
 ## What it guarantees, and what it does not
 
 **The code checks, on every answer:** each `[S1]` points to a passage that was
