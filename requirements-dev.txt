@@ -10,8 +10,8 @@
 # pre-commit: runs the gitleaks hook of .pre-commit-config.yaml (SECURITY.md).
 pytest>=9.2.0
 httpx>=0.29.0
-pyyaml>=6.0.3
-faiss-cpu>=1.16.0
-ruff>=0.17.6
-debugpy>=1.8.22,<2
+pyyaml>=6.0.5
+faiss-cpu>=1.16.1
+ruff>=0.17.8
+debugpy>=1.8.23,<2
 pre-commit>=4.7.0

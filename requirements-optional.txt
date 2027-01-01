@@ -4,7 +4,7 @@
 # requirements.txt only for the feature you switch on.
 
 # VECTOR_INDEX=faiss: approximate dense search for large corpora (rag/ann.py).
-faiss-cpu>=1.16.0
+faiss-cpu>=1.16.1
 
 # Needed by two switches, each loading its own model on first use; pulls in
 # torch:
@@ -19,4 +19,4 @@ sentence-transformers>=6.3.0
 # use Python 3.12, like the Docker image. VECTOR_INDEX=azure_search and the
 # Azure OpenAI provider need nothing here: they call the REST APIs directly.
 ragas>=0.4.4,<0.5
-openai>=3.60.0
+openai>=3.76.1
